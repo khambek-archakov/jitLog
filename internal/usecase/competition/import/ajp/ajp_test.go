@@ -136,6 +136,39 @@ func TestRun_countryFilter(t *testing.T) {
 		assert.Empty(t, report.Created)
 	})
 
+	t.Run("a country can be narrowed down to some of its cities", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		bot, repo, pages := NewMocksender(ctrl), NewMockrepo(ctrl), NewMockpageLoader(ctrl)
+
+		html := pageHTML(
+			card(1, "Abu Dhabi Open", "October 10", "https://ajptour.com/en/event/1", "AE", "Mubadala Arena, Abu Dhabi, UAE"),
+			card(2, "Dubai Open", "October 11", "https://ajptour.com/en/event/2", "AE", "Venue, DUBAI, UAE"),
+			card(3, "Al Ain Open", "October 12", "https://ajptour.com/en/event/3", "AE", "Venue, Al Ain, UAE"),
+			card(4, "Mystery Open", "October 13", "https://ajptour.com/en/event/4", "AE", "UAE"),
+			card(5, "Dubai in Turkey", "October 14", "https://ajptour.com/en/event/5", "TR", "Venue, Dubai, Turkey"),
+			card(6, "Kazan Open", "October 15", "https://ajptour.com/en/event/6", "RU", "Venue, Kazan, Russia"),
+		)
+		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
+		repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound).Times(3)
+
+		uc := newUseCase(bot, repo, pages, []string{"RU", "AE:Dubai", "ae: Abu Dhabi", "TR:Istanbul"}, nil)
+
+		report, err := uc.Run(context.Background(), true)
+		require.NoError(t, err)
+
+		var created []string
+		for _, c := range report.Created {
+			created = append(created, c.Title)
+		}
+
+		assert.Equal(t, []string{"Abu Dhabi Open", "Dubai Open", "Kazan Open"}, created)
+		require.Len(t, report.Skipped, 1, "no city to tell by, so the admin has to look")
+		assert.Equal(t, "Mystery Open", report.Skipped[0].Name)
+		assert.Equal(t, 4, report.Matched)
+	})
+
 	t.Run("a card outside AJP_COUNTRIES is ignored, not reported", func(t *testing.T) {
 		t.Parallel()
 
@@ -146,7 +179,6 @@ func TestRun_countryFilter(t *testing.T) {
 			card(1, "Paris Open", "October 10", "https://ajptour.com/en/event/1", "FR", "Venue, Paris, France"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 		// No FindSourceByURL, no creates, no sends — FR never matches RU.
 
 		uc := newUseCase(bot, repo, pages, []string{"RU"}, nil)
@@ -161,7 +193,7 @@ func TestRun_countryFilter(t *testing.T) {
 func TestRun_createsNewCompetitions(t *testing.T) {
 	t.Parallel()
 
-	t.Run("new competition, not first run, within the combined-message cutoff", func(t *testing.T) {
+	t.Run("a single one comes with its own moderation buttons", func(t *testing.T) {
 		t.Parallel()
 
 		ctrl := gomock.NewController(t)
@@ -169,30 +201,31 @@ func TestRun_createsNewCompetitions(t *testing.T) {
 
 		html := pageHTML(
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Luzhniki, Moscow, Russia"),
+			card(2, "Paris Open", "October 10", "https://ajptour.com/en/event/2", "FR", "Venue, Paris, France"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 999}}, nil) // not first run
-
 		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").Return(nil, model.ErrNotFound)
 
 		repo.EXPECT().
-			CreateImportedCompetition(gomock.Any(), "Moscow Open", gomock.Any(), gomock.Nil(), gomock.Any()).
+			CreateImportedCompetition(
+				gomock.Any(), "Moscow Open", gomock.Any(), gomock.Nil(), gomock.Any(), "https://ajptour.com/en/event/1",
+			).
 			DoAndReturn(
-				func(_ context.Context, title string, date time.Time, _ *time.Time, city *string) (*model.Competition, error) {
+				func(
+					_ context.Context, title string, date time.Time, _ *time.Time, city *string, _ string,
+				) (*model.Competition, error) {
 					require.NotNil(t, city)
 					assert.Equal(t, "Москва", *city)
-					assert.Equal(t, 2026, date.Year())
+					assert.Equal(t, time.Date(2026, time.October, 10, 0, 0, 0, 0, time.UTC), date)
 
 					return &model.Competition{ID: 7, Title: title, Date: date, City: city}, nil
 				},
 			)
 
-		repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(7), "https://ajptour.com/en/event/1", true).Return(nil)
-
 		bot.EXPECT().
 			SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).
 			DoAndReturn(func(_ context.Context, _ int64, text string, kb dto.Keyboard) error {
-				assert.Contains(t, text, "AJP: 1 новых соревнований на проверке")
+				assert.Contains(t, text, "AJP: новое соревнование на проверке")
 				assert.Contains(t, text, "Moscow Open")
 				assert.Equal(t, "competition:moderate:7:approve", kb[0][0].Data)
 				assert.Equal(t, "competition:moderate:7:reject", kb[0][1].Data)
@@ -206,10 +239,60 @@ func TestRun_createsNewCompetitions(t *testing.T) {
 		report, err := uc.Run(context.Background(), false)
 		require.NoError(t, err)
 		require.Len(t, report.Created, 1)
-		assert.False(t, report.FirstRun)
+		assert.Equal(t, 2, report.TotalCards)
+		assert.Equal(t, 1, report.Matched)
 	})
 
-	t.Run("first run sends the batch summary instead", func(t *testing.T) {
+	t.Run("several come as one list to decide on together or one by one", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		bot, repo, pages := NewMocksender(ctrl), NewMockrepo(ctrl), NewMockpageLoader(ctrl)
+
+		var cards []string
+
+		for i := int64(1); i <= 32; i++ {
+			cards = append(cards, card(
+				i, fmt.Sprintf("Open %d", i), "October 10", fmt.Sprintf("https://ajptour.com/en/event/%d", i), "RU",
+				"Venue, Moscow, Russia",
+			))
+		}
+
+		pages.EXPECT().Load(gomock.Any()).Return(pageHTML(cards...), 200, nil)
+		repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound).Times(32)
+		repo.EXPECT().
+			CreateImportedCompetition(
+				gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+			).
+			DoAndReturn(
+				func(
+					_ context.Context, title string, date time.Time, _ *time.Time, city *string, _ string,
+				) (*model.Competition, error) {
+					return &model.Competition{ID: 7, Title: title, Date: date, City: city}, nil
+				},
+			).
+			Times(32)
+
+		bot.EXPECT().
+			SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ int64, text string, kb dto.Keyboard) error {
+				assert.Contains(t, text, "AJP: новых соревнований на проверке — 32")
+				assert.Contains(t, text, "• Open 30 — ")
+				assert.NotContains(t, text, "Open 31")
+				assert.Contains(t, text, "…и ещё 2")
+				assert.Equal(t, ajp.PendingKeyboard(), kb)
+
+				return nil
+			})
+
+		uc := newUseCase(bot, repo, pages, []string{"RU"}, nil)
+
+		report, err := uc.Run(context.Background(), false)
+		require.NoError(t, err)
+		assert.Len(t, report.Created, 32)
+	})
+
+	t.Run("a link somebody has submitted meanwhile isn't new", func(t *testing.T) {
 		t.Parallel()
 
 		ctrl := gomock.NewController(t)
@@ -219,73 +302,28 @@ func TestRun_createsNewCompetitions(t *testing.T) {
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil) // first run
-
 		repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound)
 		repo.EXPECT().
-			CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(&model.Competition{ID: 7, Title: "Moscow Open"}, nil)
-		repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(7), gomock.Any(), true).Return(nil)
-
-		bot.EXPECT().
-			SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ int64, text string, kb dto.Keyboard) error {
-				assert.Contains(t, text, "AJP: 1 новых соревнований на проверке")
-				assert.Equal(t, "✅ Одобрить все", kb[0][0].Label)
-				assert.Equal(t, "competition:moderate:ajp:approve_all", kb[0][0].Data)
-				assert.Equal(t, "👀 Смотреть по одному", kb[1][0].Label)
-				assert.Equal(t, "competition:moderate:ajp:review:0", kb[1][0].Data)
-
-				return nil
-			})
+			CreateImportedCompetition(
+				gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+			).
+			Return(nil, model.ErrDuplicateSource)
 
 		uc := newUseCase(bot, repo, pages, []string{"RU"}, nil)
 
 		report, err := uc.Run(context.Background(), false)
 		require.NoError(t, err)
-		assert.True(t, report.FirstRun)
+		assert.Empty(t, report.Created)
 	})
+}
 
-	t.Run("more than 10 new competitions also sends the batch summary", func(t *testing.T) {
-		t.Parallel()
+func TestPendingKeyboard(t *testing.T) {
+	t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		bot, repo, pages := NewMocksender(ctrl), NewMockrepo(ctrl), NewMockpageLoader(ctrl)
-
-		var cards []string
-
-		for i := int64(1); i <= 11; i++ {
-			cards = append(cards, card(
-				i, fmt.Sprintf("Open %d", i), "October 10", fmt.Sprintf("https://ajptour.com/en/event/%d", i), "RU",
-				"Venue, Moscow, Russia",
-			))
-		}
-
-		pages.EXPECT().Load(gomock.Any()).Return(pageHTML(cards...), 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 999}}, nil)
-
-		repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound).Times(11)
-		repo.EXPECT().
-			CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(&model.Competition{ID: 7, Title: "Open"}, nil).
-			Times(11)
-		repo.EXPECT().AddCompetitionSource(gomock.Any(), gomock.Any(), gomock.Any(), true).Return(nil).Times(11)
-
-		bot.EXPECT().
-			SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ int64, text string, kb dto.Keyboard) error {
-				assert.Contains(t, text, "AJP: 11 новых соревнований на проверке")
-				assert.Equal(t, "competition:moderate:ajp:approve_all", kb[0][0].Data)
-
-				return nil
-			})
-
-		uc := newUseCase(bot, repo, pages, []string{"RU"}, nil)
-
-		report, err := uc.Run(context.Background(), false)
-		require.NoError(t, err)
-		assert.Len(t, report.Created, 11)
-	})
+	assert.Equal(t, dto.Keyboard{
+		dto.Row(dto.Button{Label: "✅ Одобрить все", Data: "competition:moderate:ajp:approve_all"}),
+		dto.Row(dto.Button{Label: "👀 Смотреть по одному", Data: "competition:moderate:ajp:review:0"}),
+	}, ajp.PendingKeyboard())
 }
 
 func TestRun_urlWithUTMParamsStillDedupes(t *testing.T) {
@@ -301,7 +339,6 @@ func TestRun_urlWithUTMParamsStillDedupes(t *testing.T) {
 		),
 	)
 	pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-	repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 	// The stored source is already the stripped, canonical form — proving
 	// the lookup key is the normalized URL, not AJP's own raw one.
@@ -339,20 +376,20 @@ func TestRun_multiDayEventGetsAnEndDate(t *testing.T) {
 		card(1, "Moscow Open", "October 10 - 11", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 	)
 	pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-	repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 1}}, nil)
 	repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound)
 
 	repo.EXPECT().
-		CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(
-			func(_ context.Context, title string, date time.Time, endDate *time.Time, city *string) (*model.Competition, error) {
+			func(
+				_ context.Context, title string, date time.Time, endDate *time.Time, city *string, _ string,
+			) (*model.Competition, error) {
 				require.NotNil(t, endDate)
 				assert.Equal(t, date.AddDate(0, 0, 1), *endDate)
 
 				return &model.Competition{ID: 7, Title: title, Date: date, EndDate: endDate, City: city}, nil
 			},
 		)
-	repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(7), gomock.Any(), true).Return(nil)
 	bot.EXPECT().SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).Return(nil)
 
 	uc := newUseCase(bot, repo, pages, []string{"RU"}, map[string]string{"Moscow": "Москва"})
@@ -374,7 +411,6 @@ func TestRun_existingCompetitions(t *testing.T) {
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
 			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
@@ -402,7 +438,6 @@ func TestRun_existingCompetitions(t *testing.T) {
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Saint Petersburg, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
 			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
@@ -458,7 +493,6 @@ func TestRun_existingCompetitions(t *testing.T) {
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Saint Petersburg, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
 			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
@@ -490,7 +524,6 @@ func TestRun_existingCompetitions(t *testing.T) {
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
 			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
@@ -522,7 +555,6 @@ func TestRun_skippedCards(t *testing.T) {
 			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "SomewhereUnstructured"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 		uc := newUseCase(bot, repo, pages, []string{"RU"}, nil)
 
@@ -543,7 +575,6 @@ func TestRun_skippedCards(t *testing.T) {
 			card(1, "Moscow Open", "sometime soon", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 
 		uc := newUseCase(bot, repo, pages, []string{"RU"}, nil)
 
@@ -563,20 +594,18 @@ func TestRun_skippedCards(t *testing.T) {
 			card(1, "Somewhere Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Nowhereville, Russia"),
 		)
 		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 1}}, nil)
 
 		repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound)
 		repo.EXPECT().
-			CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			DoAndReturn(
-				func(_ context.Context, title string, date time.Time, _ *time.Time, city *string) (*model.Competition, error) {
+				func(_ context.Context, title string, date time.Time, _ *time.Time, city *string, _ string) (*model.Competition, error) {
 					require.NotNil(t, city)
 					assert.Equal(t, "Nowhereville", *city) // kept as-is, no dictionary entry
 
 					return &model.Competition{ID: 7, Title: title, Date: date, City: city}, nil
 				},
 			)
-		repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(7), gomock.Any(), true).Return(nil)
 		bot.EXPECT().SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).Return(nil)
 
 		uc := newUseCase(bot, repo, pages, []string{"RU"}, map[string]string{})
@@ -597,10 +626,9 @@ func TestRun_dryRun(t *testing.T) {
 		card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 	)
 	pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
-	repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 	repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound)
-	// Deliberately no CreateImportedCompetition/AddCompetitionSource/bot
-	// expectations at all: dry-run must not call any of them.
+	// Deliberately no CreateImportedCompetition/bot expectations at
+	// all: dry-run must not call any of them.
 
 	uc := newUseCase(bot, repo, pages, []string{"RU"}, map[string]string{"Moscow": "Москва"})
 

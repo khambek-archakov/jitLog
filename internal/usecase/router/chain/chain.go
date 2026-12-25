@@ -68,6 +68,7 @@ type Dependencies struct {
 	CompetitionDelete     competitionDelete
 	CompetitionSubmit     competitionSubmit
 	CompetitionModerate   competitionModerate
+	CompetitionUpload     competitionUpload
 	CompetitionDraft      competitionDraft
 	CompetitionEditDraft  competitionEditDraft
 	CompetitionMergeDraft competitionMergeDraft
@@ -91,22 +92,25 @@ func New(d Dependencies) *Chain {
 	return &Chain{d: d}
 }
 
-// defaultOrder returns the chain in its one correct order. Only four
+// defaultOrder returns the chain in its one correct order. Only five
 // relationships actually matter here — winbackTrigger ahead of
 // onboardingGate (the nudge also goes to people who never finished
 // onboarding, and its buttons have to work for them too), onboardingGate
-// ahead of everything else, the raw onboarding dependency itself last (as
-// the fallback — onboarding's own Handle already satisfies Handler, no
-// wrapper needed), continuations before every other trigger — everything
-// else (the relative order of training/schedule/stats/profile) is free,
-// since their callback prefixes never overlap. Unexported: nothing outside
-// Handle needs this list's own shape, Router included.
+// ahead of everything else, uploadTrigger ahead of continuations (an open
+// dialog would take the file for its own answer), the raw onboarding
+// dependency itself last (as the fallback — onboarding's own Handle already
+// satisfies Handler, no wrapper needed), continuations before every other
+// trigger — everything else (the relative order of
+// training/schedule/stats/profile) is free, since their callback prefixes
+// never overlap. Unexported: nothing outside Handle needs this list's own
+// shape, Router included.
 func (c *Chain) defaultOrder() []Handler {
 	d := c.d
 
 	return []Handler{
 		&winbackTrigger{winback: d.Winback, onboarding: d.Onboarding},
 		&onboardingGate{onboarding: d.Onboarding},
+		&uploadTrigger{upload: d.CompetitionUpload},
 		continuations(d),
 		training.New(d.TrainingCreate, d.TrainingInfo, d.TrainingHistory, d.TrainingUpdate, d.TrainingDelete),
 		schedule.New(d.ScheduleCreate, d.ScheduleList, d.ScheduleInfo, d.ScheduleUpdate, d.ScheduleDelete),

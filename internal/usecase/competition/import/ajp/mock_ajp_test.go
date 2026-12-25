@@ -83,20 +83,6 @@ func (m *Mockrepo) EXPECT() *MockrepoMockRecorder {
 	return m.recorder
 }
 
-// AddCompetitionSource mocks base method.
-func (m *Mockrepo) AddCompetitionSource(ctx context.Context, competitionID int64, url string, isPrimary bool) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AddCompetitionSource", ctx, competitionID, url, isPrimary)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// AddCompetitionSource indicates an expected call of AddCompetitionSource.
-func (mr *MockrepoMockRecorder) AddCompetitionSource(ctx, competitionID, url, isPrimary any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddCompetitionSource", reflect.TypeOf((*Mockrepo)(nil).AddCompetitionSource), ctx, competitionID, url, isPrimary)
-}
-
 // CreateImportDiff mocks base method.
 func (m *Mockrepo) CreateImportDiff(ctx context.Context, competitionID int64, proposedDate time.Time, proposedEndDate *time.Time, proposedCity *string) error {
 	m.ctrl.T.Helper()
@@ -112,18 +98,18 @@ func (mr *MockrepoMockRecorder) CreateImportDiff(ctx, competitionID, proposedDat
 }
 
 // CreateImportedCompetition mocks base method.
-func (m *Mockrepo) CreateImportedCompetition(ctx context.Context, title string, date time.Time, endDate *time.Time, city *string) (*model.Competition, error) {
+func (m *Mockrepo) CreateImportedCompetition(ctx context.Context, title string, date time.Time, endDate *time.Time, city *string, url string) (*model.Competition, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateImportedCompetition", ctx, title, date, endDate, city)
+	ret := m.ctrl.Call(m, "CreateImportedCompetition", ctx, title, date, endDate, city, url)
 	ret0, _ := ret[0].(*model.Competition)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // CreateImportedCompetition indicates an expected call of CreateImportedCompetition.
-func (mr *MockrepoMockRecorder) CreateImportedCompetition(ctx, title, date, endDate, city any) *gomock.Call {
+func (mr *MockrepoMockRecorder) CreateImportedCompetition(ctx, title, date, endDate, city, url any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateImportedCompetition", reflect.TypeOf((*Mockrepo)(nil).CreateImportedCompetition), ctx, title, date, endDate, city)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateImportedCompetition", reflect.TypeOf((*Mockrepo)(nil).CreateImportedCompetition), ctx, title, date, endDate, city, url)
 }
 
 // FindSourceByURL mocks base method.
@@ -169,21 +155,6 @@ func (m *Mockrepo) GetImportDiff(ctx context.Context, competitionID int64) (*mod
 func (mr *MockrepoMockRecorder) GetImportDiff(ctx, competitionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetImportDiff", reflect.TypeOf((*Mockrepo)(nil).GetImportDiff), ctx, competitionID)
-}
-
-// ListPendingUnauthored mocks base method.
-func (m *Mockrepo) ListPendingUnauthored(ctx context.Context) ([]*model.Competition, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListPendingUnauthored", ctx)
-	ret0, _ := ret[0].([]*model.Competition)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListPendingUnauthored indicates an expected call of ListPendingUnauthored.
-func (mr *MockrepoMockRecorder) ListPendingUnauthored(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPendingUnauthored", reflect.TypeOf((*Mockrepo)(nil).ListPendingUnauthored), ctx)
 }
 
 // Mocksender is a mock of sender interface.

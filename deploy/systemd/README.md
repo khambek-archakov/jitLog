@@ -4,6 +4,9 @@ Runs `cmd/cron/competition_import/ajp` once a night via a `oneshot`
 service triggered by a `timer`. The bot process itself never schedules
 this — systemd does.
 
+None of this is needed to import a page by hand: see
+[Импорт через Telegram](#импорт-через-telegram).
+
 ## Install
 
 ```sh
@@ -11,25 +14,21 @@ this — systemd does.
 sudo mkdir -p /opt/jitlog/import-ajp
 go build -o /opt/jitlog/import-ajp/ajp-import ./cmd/cron/competition_import/ajp
 
-# 2. Ship the city dictionary alongside it (AJP_CITY_DICTIONARY_PATH
-#    defaults to configs/ajp_cities.txt, relative to WorkingDirectory)
-sudo cp -r configs /opt/jitlog/import-ajp/configs
-
-# 3. Env file — reuses the same variable names as the main bot's own
+# 2. Env file — reuses the same variable names as the main bot's own
 #    config (see cmd/service/main.go): TELEGRAM_TOKEN, DATABASE_URL,
 #    ADMIN_TELEGRAM_ID. AJP_COUNTRIES and AJP_CITY_DICTIONARY_PATH are
-#    optional — leave them out to get the defaults (RU,BY,AZ,AM,KZ and
-#    configs/ajp_cities.txt).
+#    optional — leave them out to get the defaults (see .env.example and
+#    the dictionary built into the binary from configs/ajp_cities.txt).
 sudo tee /opt/jitlog/import-ajp/.env <<'EOF'
 TELEGRAM_TOKEN=
 DATABASE_URL=
 ADMIN_TELEGRAM_ID=
-# AJP_COUNTRIES=RU,BY,AZ,AM,KZ
-# AJP_CITY_DICTIONARY_PATH=configs/ajp_cities.txt
+# AJP_COUNTRIES="RU,BY,AZ,AM,KZ,TR:Istanbul,AE:Dubai,AE:Abu Dhabi"
+# AJP_CITY_DICTIONARY_PATH=/path/to/another/dictionary.txt
 EOF
 sudo chmod 600 /opt/jitlog/import-ajp/.env
 
-# 4. Install the units
+# 3. Install the units
 sudo cp deploy/systemd/jitlog-import-ajp.service \
         deploy/systemd/jitlog-import-ajp.timer \
         deploy/systemd/jitlog-import-ajp-notify-failure@.service \
@@ -71,7 +70,21 @@ that's expected if a previous run is still finishing, not a failure.
 starts it automatically on any non-zero exit or timeout — a direct
 `curl` call to the Bot API using the same `.env`, no extra binary.
 
+## Импорт через Telegram
+
+Сохраните страницу как описано в шагах 1–2 [ниже](#импорт-из-файла) и
+отправьте файл боту с аккаунта `ADMIN_TELEGRAM_ID` — просто сообщением,
+в любой момент. Бот ответит итогом, новые соревнования попадут на
+модерацию. На сервере для этого ничего ставить не нужно: импорт
+выполняет сам бот. Если задаёте `AJP_COUNTRIES`, пропишите её и в `.env`
+бота.
+
+Страницу сохраняйте прямо перед отправкой: года в датах на ней нет, и
+уже прошедшая дата из старого файла будет понята как следующий год.
+
 ## Импорт из файла
+
+Запасной вариант, если через бота нельзя.
 
 Если `ajptour.com` отвечает странице списка Cloudflare-челленджем именно
 с IP сервера (`cf-mitigated: challenge` в заголовках — частое дело для
@@ -88,8 +101,8 @@ datacenter-адресов, вроде AWS) — обходить это кодо�
    ```sh
    scp page.html ubuntu@<сервер>:/tmp/page.html
    ```
-4. На сервере — рабочая папка и права важны: бинарник читает `.env` и
-   `configs/` из своей директории, а `.env` доступен только root:
+4. На сервере — рабочая папка и права важны: бинарник читает `.env` из
+   своей директории, а он доступен только root:
    ```sh
    cd /opt/jitlog/import-ajp
    sudo ./ajp-import --from-file /tmp/page.html --dry-run   # сначала посмотреть

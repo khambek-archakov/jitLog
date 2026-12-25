@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -30,19 +29,6 @@ const (
 	success = 0
 	fail    = 1
 )
-
-// defaultAJPCountries is AJP_COUNTRIES' value when the env var isn't set
-// at all — explicitly setting it to an empty string is a different,
-// deliberate choice (see the usecase's own New/Run) and must not fall
-// back to this.
-var defaultAJPCountries = []string{"RU", "BY", "AZ", "AM", "KZ"}
-
-const defaultCityDictionaryPath = "configs/ajp_cities.txt"
-
-// advisoryLockKey is an arbitrary fixed id, unique to this one cron job —
-// pg_try_advisory_lock's keyspace is shared process-wide, so every lock
-// user in this project needs its own distinct constant.
-const advisoryLockKey = 725010001
 
 const requestTimeout = 15 * time.Second
 
@@ -90,21 +76,17 @@ func run() int {
 		return fail
 	}
 
-	countries := defaultAJPCountries
-	if raw, ok := os.LookupEnv("AJP_COUNTRIES"); ok {
-		countries = splitCountries(raw)
+	cityDict := ajp.DefaultCityDictionary()
+
+	if path := os.Getenv("AJP_CITY_DICTIONARY_PATH"); path != "" {
+		cityDict, err = ajp.LoadCityDictionary(path)
+		if err != nil {
+			logger.Error("failed to load city dictionary", "path", path, "error", err)
+			return fail
+		}
 	}
 
-	cityDictionaryPath := defaultCityDictionaryPath
-	if raw := os.Getenv("AJP_CITY_DICTIONARY_PATH"); raw != "" {
-		cityDictionaryPath = raw
-	}
-
-	cityDict, err := ajp.LoadCityDictionary(cityDictionaryPath)
-	if err != nil {
-		logger.Error("failed to load city dictionary", "path", cityDictionaryPath, "error", err)
-		return fail
-	}
+	countries := configure.AJPCountries()
 
 	ctx := context.Background()
 
@@ -115,17 +97,11 @@ func run() int {
 	}
 	defer db.Close()
 
-	conn, err := db.Acquire(ctx)
+	competitions := competitionrepo.New(db)
+
+	release, locked, err := competitions.TryImportLock(ctx)
 	if err != nil {
-		logger.Error("failed to acquire a dedicated connection for the advisory lock", "error", err)
-		return fail
-	}
-	defer conn.Release()
-
-	var locked bool
-
-	if err := conn.QueryRow(ctx, "select pg_try_advisory_lock($1)", advisoryLockKey).Scan(&locked); err != nil {
-		logger.Error("failed to acquire advisory lock", "error", err)
+		logger.Error("failed to acquire the import lock", "error", err)
 		return fail
 	}
 
@@ -133,12 +109,7 @@ func run() int {
 		logger.Info("another AJP import run is already in progress, exiting")
 		return success
 	}
-
-	defer func() {
-		if _, err := conn.Exec(context.Background(), "select pg_advisory_unlock($1)", advisoryLockKey); err != nil {
-			logger.Error("failed to release advisory lock", "error", err)
-		}
-	}()
+	defer release()
 
 	bot, err := tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, tgbotapigateway.NewHTTPClient(telegramTimeout))
 	if err != nil {
@@ -147,7 +118,6 @@ func run() int {
 	}
 
 	gateway := tgbotapigateway.New(bot, logger)
-	competitions := competitionrepo.New(db)
 
 	var importer *ajp.UseCase
 
@@ -176,22 +146,4 @@ func run() int {
 	}
 
 	return success
-}
-
-func splitCountries(raw string) []string {
-	if strings.TrimSpace(raw) == "" {
-		return []string{}
-	}
-
-	parts := strings.Split(raw, ",")
-	countries := make([]string, 0, len(parts))
-
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			countries = append(countries, p)
-		}
-	}
-
-	return countries
 }

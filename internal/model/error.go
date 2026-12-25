@@ -12,6 +12,10 @@ var ErrDuplicateBeltPromotion = errors.New("belt promotion already recorded")
 // of some catalog entry (see competition_source's unique constraint).
 var ErrDuplicateSource = errors.New("competition source already exists")
 
+// ErrFileTooLarge is returned when a file somebody sent to the bot is over
+// the size the caller is ready to take.
+var ErrFileTooLarge = errors.New("file is too large")
+
 // ErrUserBlockedBot is returned by the gateway when Telegram reports that a
 // user has blocked the bot (API error code 403) — callers that send
 // unsolicited messages (e.g. internal/usecase/reminder) use this to disable

@@ -31,6 +31,8 @@ import (
 	competitioncreate "github.com/khambek-archakov/jitLog/internal/usecase/competition/create"
 	competitiondelete "github.com/khambek-archakov/jitLog/internal/usecase/competition/delete"
 	competitionhistory "github.com/khambek-archakov/jitLog/internal/usecase/competition/history"
+	"github.com/khambek-archakov/jitLog/internal/usecase/competition/import/ajp"
+	"github.com/khambek-archakov/jitLog/internal/usecase/competition/import/upload"
 	competitioninfo "github.com/khambek-archakov/jitLog/internal/usecase/competition/info"
 	competitionlist "github.com/khambek-archakov/jitLog/internal/usecase/competition/list"
 	"github.com/khambek-archakov/jitLog/internal/usecase/competition/moderate"
@@ -159,6 +161,7 @@ func run() int {
 	competitions := competitionrepo.New(DB)
 	reminders := reminderrepo.New(DB)
 	gateway := tgbotapigateway.New(bot, logger)
+	files := tgbotapigateway.NewFiles(bot, token, bot.Client)
 
 	onboardingUseCase := onboarding.New(gateway, users)
 	trainingCreateUseCase := create.New(gateway, trainings)
@@ -182,6 +185,11 @@ func run() int {
 	competitionDeleteUseCase := competitiondelete.New(gateway, competitions)
 	competitionSubmitUseCase := submit.New(gateway, competitions, adminTelegramID)
 	competitionModerateUseCase := moderate.New(gateway, competitions, users, adminTelegramID, logger)
+	competitionUploadUseCase := upload.New(
+		gateway, files,
+		ajp.NewImporter(gateway, competitions, adminTelegramID, configure.AJPCountries(), ajp.DefaultCityDictionary()),
+		competitions, adminTelegramID,
+	)
 	catalogInfoUseCase := cataloginfo.New(gateway, competitions)
 	catalogAddUseCase := catalogadd.New(gateway, competitions)
 	reminderUseCase := reminder.New(gateway, users, schedules, trainings, reminders, logger)
@@ -215,6 +223,7 @@ func run() int {
 		CompetitionDelete:     competitionDeleteUseCase,
 		CompetitionSubmit:     competitionSubmitUseCase,
 		CompetitionModerate:   competitionModerateUseCase,
+		CompetitionUpload:     competitionUploadUseCase,
 		CompetitionDraft:      competitions,
 		CompetitionEditDraft:  competitions,
 		CompetitionMergeDraft: competitions,

@@ -16,8 +16,19 @@ type Input struct {
 
 	HasMessage bool
 	Text       string
+	// Document is the file attached to the message, nil if there is none.
+	Document *Document
 
 	HasCallback  bool
 	CallbackID   string
 	CallbackData string
+}
+
+// Document is a file somebody sent to the bot. Everything except FileID is
+// whatever the sender's own app claimed, and may be missing.
+type Document struct {
+	FileID   string
+	Name     string
+	MIMEType string
+	Size     int64
 }

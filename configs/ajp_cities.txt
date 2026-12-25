@@ -1,10 +1,10 @@
 # City-name dictionary for the AJP import (competition/import/ajp).
-# One "English=Russian" pair per line, loaded by AJP_CITY_DICTIONARY_PATH.
+# One "English=Russian" pair per line, built into the binaries.
 # A city not listed here is kept exactly as AJP itself spells it, and
 # gets flagged in the import's own report ("город без перевода: X") so
-# it can be added here later. Covers AJP_COUNTRIES' default countries
-# (RU, BY, AZ, AM, KZ) in reasonable depth — extend as new cities show up
-# in the report.
+# it can be added here later. Covers AJP_COUNTRIES' defaults (RU, BY, AZ,
+# AM, KZ and a few single cities) in reasonable depth — extend as new
+# cities show up in the report.
 
 # Russia
 Moscow=Москва
@@ -108,3 +108,10 @@ Petropavl=Петропавловск
 Taldykorgan=Талдыкорган
 Turkestan=Туркестан
 Zhezkazgan=Жезказган
+
+# Turkey
+Istanbul=Стамбул
+
+# UAE
+Dubai=Дубай
+Abu Dhabi=Абу-Даби

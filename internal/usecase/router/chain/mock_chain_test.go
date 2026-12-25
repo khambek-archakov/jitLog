@@ -1480,6 +1480,44 @@ func (mr *MockcatalogAddMockRecorder) Handle(ctx, u, in any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MockcatalogAdd)(nil).Handle), ctx, u, in)
 }
 
+// MockcompetitionUpload is a mock of competitionUpload interface.
+type MockcompetitionUpload struct {
+	ctrl     *gomock.Controller
+	recorder *MockcompetitionUploadMockRecorder
+	isgomock struct{}
+}
+
+// MockcompetitionUploadMockRecorder is the mock recorder for MockcompetitionUpload.
+type MockcompetitionUploadMockRecorder struct {
+	mock *MockcompetitionUpload
+}
+
+// NewMockcompetitionUpload creates a new mock instance.
+func NewMockcompetitionUpload(ctrl *gomock.Controller) *MockcompetitionUpload {
+	mock := &MockcompetitionUpload{ctrl: ctrl}
+	mock.recorder = &MockcompetitionUploadMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockcompetitionUpload) EXPECT() *MockcompetitionUploadMockRecorder {
+	return m.recorder
+}
+
+// Handle mocks base method.
+func (m *MockcompetitionUpload) Handle(ctx context.Context, u *model.User, in dto.Input) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Handle", ctx, u, in)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Handle indicates an expected call of Handle.
+func (mr *MockcompetitionUploadMockRecorder) Handle(ctx, u, in any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MockcompetitionUpload)(nil).Handle), ctx, u, in)
+}
+
 // MockcatalogCityDraft is a mock of catalogCityDraft interface.
 type MockcatalogCityDraft struct {
 	ctrl     *gomock.Controller

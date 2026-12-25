@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,16 +30,23 @@ const (
 // callbackModeratePrefix is followed by "{id}:approve", "{id}:reject",
 // "{id}:dup", "{id}:dup_cancel" or "{id}:merge:{existingID}" for a single
 // competition, or by one of the three fixed "ajp:..." actions below for an
-// automated import's own batch/diff flow.
+// automated import's own batch/diff flow. Approve and reject may end in
+// ":next" — see actionNext.
 const callbackModeratePrefix = "competition:moderate:"
 
+// actionNext marks a decision made while looking through an import's
+// competitions one by one: the next one follows right after it.
+const actionNext = "next"
+
 // callbackApproveAll and callbackReviewPrefix back an automated import's
-// "✅ Одобрить все" / "👀 Смотреть по одному" — shown instead of per-item
-// buttons on the first-ever import run or whenever one run creates more
-// than 10 pending competitions. Both act on every pending competition
-// without an author (created_by is null — only an automated import ever
-// leaves that), live at the moment they're tapped, not just the batch one
-// particular run produced.
+// "✅ Одобрить все" / "👀 Смотреть по одному". Both act on every pending
+// competition without an author (created_by is null — only an automated
+// import ever leaves that), live at the moment they're tapped, not just the
+// batch one particular run produced.
+//
+// callbackReviewPrefix is followed by the id of the competition just looked
+// at, 0 to start from the beginning. An id, unlike a position in the list,
+// still points at the right place after some of the list has been decided on.
 const (
 	callbackApproveAll   = "competition:moderate:ajp:approve_all"
 	callbackReviewPrefix = "competition:moderate:ajp:review:"
@@ -103,10 +111,10 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 
 	switch action {
 	case "approve":
-		return uc.setStatus(ctx, in, id, model.CompetitionStatusPublished, "✅ Соревнование опубликовано в каталоге!", "✅ Одобрено.")
+		return uc.setStatus(ctx, in, id, model.CompetitionStatusPublished, "✅ Соревнование опубликовано в каталоге!", "✅ Одобрено.", arg == actionNext)
 
 	case "reject":
-		return uc.setStatus(ctx, in, id, model.CompetitionStatusRejected, "❌ Соревнование отклонено модератором.", "❌ Отклонено.")
+		return uc.setStatus(ctx, in, id, model.CompetitionStatusRejected, "❌ Соревнование отклонено модератором.", "❌ Отклонено.", arg == actionNext)
 
 	case "dup":
 		return uc.beginDup(ctx, u, in, id)
@@ -158,6 +166,7 @@ func (uc *UseCase) Continue(ctx context.Context, u *model.User, d *model.Competi
 
 func (uc *UseCase) setStatus(
 	ctx context.Context, in dto.Input, id int64, status model.CompetitionStatus, notifyText, doneText string,
+	showNext bool,
 ) error {
 	changed, err := uc.repo.SetCompetitionStatus(ctx, id, status)
 	if err != nil {
@@ -174,7 +183,15 @@ func (uc *UseCase) setStatus(
 		return err
 	}
 
-	return uc.bot.EditMessageWithKeyboard(ctx, in.ChatID, in.MessageID, doneText, nil)
+	if err := uc.bot.EditMessageWithKeyboard(ctx, in.ChatID, in.MessageID, doneText, nil); err != nil {
+		return err
+	}
+
+	if !showNext {
+		return nil
+	}
+
+	return uc.sendNextPending(ctx, in.ChatID, id)
 }
 
 func (uc *UseCase) beginDup(ctx context.Context, u *model.User, in dto.Input, pendingID int64) error {
@@ -314,38 +331,50 @@ func (uc *UseCase) approveAllPendingUnauthored(ctx context.Context, in dto.Input
 }
 
 // reviewPendingUnauthored shows one pending, author-less competition at a
-// time — index is a 0-based position into the live (not a frozen-at-tap)
-// list, so acting on the current one and then tapping "➡️ Следующее"
-// always surfaces whatever is now first in line. It sends a fresh message
-// rather than editing the tapped one, so the original "✅ Одобрить все" /
-// "👀 Смотреть по одному" summary stays reachable throughout.
+// time. It sends a fresh message rather than editing the tapped one, so the
+// original "✅ Одобрить все" / "👀 Смотреть по одному" summary stays
+// reachable throughout.
 func (uc *UseCase) reviewPendingUnauthored(ctx context.Context, in dto.Input) error {
-	index, err := strconv.Atoi(strings.TrimPrefix(in.CallbackData, callbackReviewPrefix))
-	if err != nil || index < 0 {
-		return uc.bot.AnswerCallback(ctx, in.CallbackID)
-	}
-
-	pending, err := uc.repo.ListPendingUnauthored(ctx)
+	afterID, err := strconv.ParseInt(strings.TrimPrefix(in.CallbackData, callbackReviewPrefix), 10, 64)
 	if err != nil {
-		return fmt.Errorf("list pending unauthored competitions: %w", err)
+		return uc.bot.AnswerCallback(ctx, in.CallbackID)
 	}
 
 	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
 		return err
 	}
 
-	if index >= len(pending) {
-		return uc.bot.Send(ctx, in.ChatID, noMorePendingText)
+	return uc.sendNextPending(ctx, in.ChatID, afterID)
+}
+
+// sendNextPending sends the first pending, author-less competition that
+// comes after afterID, or says there are none left.
+func (uc *UseCase) sendNextPending(ctx context.Context, chatID, afterID int64) error {
+	pending, err := uc.repo.ListPendingUnauthored(ctx)
+	if err != nil {
+		return fmt.Errorf("list pending unauthored competitions: %w", err)
 	}
 
-	c := pending[index]
+	if len(pending) == 0 {
+		return uc.bot.Send(ctx, chatID, noMorePendingText)
+	}
+
+	i := slices.IndexFunc(pending, func(c *model.Competition) bool { return c.ID > afterID })
+	if i < 0 {
+		return uc.bot.SendWithKeyboard(
+			ctx, chatID, fmt.Sprintf("Это было последнее. Без решения осталось: %d.", len(pending)),
+			dto.Keyboard{dto.Row(dto.Button{Label: "👀 Смотреть с начала", Data: callbackReviewPrefix + "0"})},
+		)
+	}
+
+	c := pending[i]
 
 	url, err := uc.repo.GetPrimarySourceURL(ctx, c.ID)
 	if err != nil {
 		return fmt.Errorf("get primary competition source: %w", err)
 	}
 
-	return uc.bot.SendWithKeyboard(ctx, in.ChatID, reviewText(c, url), reviewKeyboard(c.ID, index))
+	return uc.bot.SendWithKeyboard(ctx, chatID, reviewText(c, url), reviewKeyboard(c.ID))
 }
 
 func reviewText(c *model.Competition, url *string) string {
@@ -362,16 +391,16 @@ func reviewText(c *model.Competition, url *string) string {
 	return fmt.Sprintf("📥 На проверке\n\n%s\n📅 %s\n🏙 %s\n🔗 %s", c.Title, info.FormatDate(c.Date), city, link)
 }
 
-func reviewKeyboard(id int64, index int) dto.Keyboard {
+func reviewKeyboard(id int64) dto.Keyboard {
 	prefix := fmt.Sprintf("%s%d:", callbackModeratePrefix, id)
 
 	return dto.Keyboard{
 		dto.Row(
-			dto.Button{Label: "✅ Одобрить", Data: prefix + "approve"},
-			dto.Button{Label: "❌ Отклонить", Data: prefix + "reject"},
+			dto.Button{Label: "✅ Одобрить", Data: prefix + "approve:" + actionNext},
+			dto.Button{Label: "❌ Отклонить", Data: prefix + "reject:" + actionNext},
 		),
 		dto.Row(dto.Button{Label: "🔗 Это дубль", Data: prefix + "dup"}),
-		dto.Row(dto.Button{Label: "➡️ Следующее", Data: fmt.Sprintf("%s%d", callbackReviewPrefix, index+1)}),
+		dto.Row(dto.Button{Label: "➡️ Следующее", Data: fmt.Sprintf("%s%d", callbackReviewPrefix, id)}),
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// HTTPPageLoader fetches sourceURL with a plain GET — a real User-Agent
+// HTTPPageLoader fetches SourceURL with a plain GET — a real User-Agent
 // (never a browser's), a client-side timeout, and exactly one request per
 // call. If this importer ever needs more than one request in a single
 // run, every later one must wait out robots.txt's own Crawl-delay: 10
@@ -23,7 +23,7 @@ func NewHTTPPageLoader(timeout time.Duration) *HTTPPageLoader {
 }
 
 func (l *HTTPPageLoader) Load(ctx context.Context) (string, int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, SourceURL, nil)
 	if err != nil {
 		return "", 0, fmt.Errorf("build request: %w", err)
 	}

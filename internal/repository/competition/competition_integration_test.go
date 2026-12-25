@@ -148,7 +148,7 @@ func TestAttachUserCompetition(t *testing.T) {
 	repo := competition.New(pool)
 	u := testdb.NewUser(t, pool, 1)
 
-	entry, err := repo.CreateImportedCompetition(ctx, "Moscow Open", date, nil, nil)
+	entry, err := repo.CreateImportedCompetition(ctx, "Moscow Open", date, nil, nil, url+"/official")
 	require.NoError(t, err)
 
 	mine := personal(t, repo, u.ID, "Moscow Open", url)
@@ -181,7 +181,7 @@ func TestMergeCompetition(t *testing.T) {
 		submitted, err := repo.SubmitCompetition(ctx, mine, u.ID)
 		require.NoError(t, err)
 
-		target, err := repo.CreateImportedCompetition(ctx, "Moscow Open 2026", date, nil, nil)
+		target, err := repo.CreateImportedCompetition(ctx, "Moscow Open 2026", date, nil, nil, url+"/2026")
 		require.NoError(t, err)
 
 		return repo, mine, submitted.ID, target.ID
@@ -237,7 +237,7 @@ func TestSearchCompetitionsByTitle(t *testing.T) {
 	repo := competition.New(testdb.New(t))
 
 	add := func(title string, status model.CompetitionStatus) int64 {
-		c, err := repo.CreateImportedCompetition(ctx, title, date, nil, nil)
+		c, err := repo.CreateImportedCompetition(ctx, title, date, nil, nil, url+"/"+title)
 		require.NoError(t, err)
 
 		if status != model.CompetitionStatusPending {
@@ -278,7 +278,7 @@ func TestImportDiff(t *testing.T) {
 	repo := competition.New(testdb.New(t))
 	moved, movedAgain := date.AddDate(0, 0, 1), date.AddDate(0, 0, 2)
 
-	entry, err := repo.CreateImportedCompetition(ctx, "Moscow Open", date, nil, nil)
+	entry, err := repo.CreateImportedCompetition(ctx, "Moscow Open", date, nil, nil, url)
 	require.NoError(t, err)
 
 	currentDate := func() time.Time {
@@ -313,4 +313,58 @@ func TestImportDiff(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, applied)
 	assert.Equal(t, movedAgain, currentDate())
+}
+
+func TestCreateImportedCompetition(t *testing.T) {
+	t.Parallel()
+
+	repo := competition.New(testdb.New(t))
+
+	entry, err := repo.CreateImportedCompetition(ctx, "Moscow Open", date, nil, nil, url)
+	require.NoError(t, err)
+
+	source, err := repo.FindSourceByURL(ctx, url)
+	require.NoError(t, err)
+	assert.Equal(t, entry.ID, source.CompetitionID)
+	assert.True(t, source.IsPrimary)
+
+	// The link is taken: the second entry must not stay behind without one.
+	_, err = repo.CreateImportedCompetition(ctx, "Moscow Open again", date, nil, nil, url)
+	require.ErrorIs(t, err, model.ErrDuplicateSource)
+
+	pending, err := repo.ListPendingUnauthored(ctx)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, entry.ID, pending[0].ID)
+}
+
+func TestTryImportLock(t *testing.T) {
+	t.Parallel()
+
+	repo := competition.New(testdb.New(t))
+
+	release, ok, err := repo.TryImportLock(ctx)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	_, ok, err = repo.TryImportLock(ctx)
+	require.NoError(t, err)
+	assert.False(t, ok, "another import is still running")
+
+	release()
+
+	// Released even if the import's own time has run out by then.
+	expiring, cancel := context.WithCancel(ctx)
+
+	release, ok, err = repo.TryImportLock(expiring)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	cancel()
+	release()
+
+	release, ok, err = repo.TryImportLock(ctx)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	release()
 }

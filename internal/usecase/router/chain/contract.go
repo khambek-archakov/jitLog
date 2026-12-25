@@ -214,6 +214,12 @@ type catalogAdd interface {
 	Handle(ctx context.Context, u *model.User, in dto.Input) error
 }
 
+// competitionUpload imports the AJP events page the admin sends as a file.
+// Anybody else's file is model.ErrSkip.
+type competitionUpload interface {
+	Handle(ctx context.Context, u *model.User, in dto.Input) error
+}
+
 type catalogCityDraft interface {
 	GetCityDraftByUserID(ctx context.Context, userID int64) (*model.CatalogCityDraft, error)
 	DeleteCityDraft(ctx context.Context, userID int64) error

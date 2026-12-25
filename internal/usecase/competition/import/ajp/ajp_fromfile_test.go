@@ -40,12 +40,12 @@ func TestRun_fromFile_sameResultAsNetwork(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	bot, repo := NewMocksender(ctrl), NewMockrepo(ctrl)
 
-	repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 	repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound).AnyTimes()
 
 	uc := ajp.NewWithClock(
 		bot, repo, ajp.NewFilePageLoader("parse/testdata/ajp_events.html"),
-		adminChatID, []string{"RU"}, nil, func() time.Time { return fixedToday },
+		adminChatID, []string{"RU", "TR:Istanbul", "AE:Dubai", "AE:Abu Dhabi"}, ajp.DefaultCityDictionary(),
+		func() time.Time { return fixedToday },
 	)
 
 	report, err := uc.Run(context.Background(), true)
@@ -56,6 +56,18 @@ func TestRun_fromFile_sameResultAsNetwork(t *testing.T) {
 	// bytes would have produced too.
 	assert.Equal(t, 54, report.TotalCards)
 	assert.Equal(t, 7, report.CountryCounts["RU"])
+
+	cities := make(map[string]int)
+	for _, c := range report.Created {
+		cities[*c.City]++
+	}
+
+	assert.Equal(t, 21, report.Matched)
+	assert.Equal(t, 3, cities["Стамбул"])
+	assert.Equal(t, 1, cities["Дубай"])
+	assert.Equal(t, 8, cities["Абу-Даби"])
+	assert.Len(t, report.Skipped, 2, "two more in Abu Dhabi are over 18 months ahead")
+	assert.Empty(t, report.UntranslatedCities)
 }
 
 func TestRun_fromFile_monitoringFailures(t *testing.T) {
@@ -168,12 +180,10 @@ func TestRun_fromFile_repeatRunCreatesNoDuplicates(t *testing.T) {
 		card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 	))
 
-	repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
-
 	// Simulates running against the same file a second time, once the
 	// first run's row is already in competition_source: FindSourceByURL
-	// now succeeds, so no CreateImportedCompetition/AddCompetitionSource
-	// call is expected at all.
+	// now succeeds, so no CreateImportedCompetition call
+	// is expected at all.
 	city := "Москва"
 	repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
 		Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
@@ -200,12 +210,10 @@ func TestRun_fromFile_addsSourceLabelToNewCompetitionMessage(t *testing.T) {
 		card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
 	))
 
-	repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 999}}, nil)
 	repo.EXPECT().FindSourceByURL(gomock.Any(), gomock.Any()).Return(nil, model.ErrNotFound)
 	repo.EXPECT().
-		CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		CreateImportedCompetition(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(&model.Competition{ID: 7, Title: "Moscow Open"}, nil)
-	repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(7), gomock.Any(), true).Return(nil)
 
 	bot.EXPECT().
 		SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).

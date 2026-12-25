@@ -23,15 +23,16 @@ type pageLoader interface {
 type repo interface {
 	FindSourceByURL(ctx context.Context, url string) (*model.CompetitionSource, error)
 	GetCompetition(ctx context.Context, id int64) (*model.Competition, error)
+	// CreateImportedCompetition saves a pending entry together with the
+	// link it came from. model.ErrDuplicateSource means some entry already
+	// has that link.
 	CreateImportedCompetition(
-		ctx context.Context, title string, date time.Time, endDate *time.Time, city *string,
+		ctx context.Context, title string, date time.Time, endDate *time.Time, city *string, url string,
 	) (*model.Competition, error)
-	AddCompetitionSource(ctx context.Context, competitionID int64, url string, isPrimary bool) error
 	GetImportDiff(ctx context.Context, competitionID int64) (*model.CompetitionImportDiff, error)
 	CreateImportDiff(
 		ctx context.Context, competitionID int64, proposedDate time.Time, proposedEndDate *time.Time, proposedCity *string,
 	) error
-	ListPendingUnauthored(ctx context.Context) ([]*model.Competition, error)
 }
 
 type sender interface {

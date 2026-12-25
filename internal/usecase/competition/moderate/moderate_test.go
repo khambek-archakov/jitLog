@@ -301,7 +301,7 @@ func TestUseCase_Handle(t *testing.T) {
 		},
 
 		{
-			name: "review shows the item at the given index with a Следующее button",
+			name: "review from the start shows the first one with a Следующее button",
 			u:    adminUser(),
 			in: dto.Input{
 				ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:moderate:ajp:review:0",
@@ -324,10 +324,10 @@ func TestUseCase_Handle(t *testing.T) {
 						assert.Contains(t, text, url)
 
 						require.Len(t, kb, 3)
-						assert.Equal(t, "competition:moderate:70:approve", kb[0][0].Data)
-						assert.Equal(t, "competition:moderate:70:reject", kb[0][1].Data)
+						assert.Equal(t, "competition:moderate:70:approve:next", kb[0][0].Data)
+						assert.Equal(t, "competition:moderate:70:reject:next", kb[0][1].Data)
 						assert.Equal(t, "competition:moderate:70:dup", kb[1][0].Data)
-						assert.Equal(t, "competition:moderate:ajp:review:1", kb[2][0].Data)
+						assert.Equal(t, "competition:moderate:ajp:review:70", kb[2][0].Data)
 
 						return nil
 					})
@@ -338,15 +338,94 @@ func TestUseCase_Handle(t *testing.T) {
 		},
 
 		{
-			name: "review past the end says there's nothing left",
+			name: "review goes on from the one it showed last, even if that one is gone",
 			u:    adminUser(),
 			in: dto.Input{
-				ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:moderate:ajp:review:3",
+				ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:moderate:ajp:review:70",
 			},
 			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
-				repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 70}}, nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+
+				pending := []*model.Competition{{ID: 69, Title: "Earlier"}, {ID: 71, Title: "Next"}, {ID: 72, Title: "Later"}}
+				repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(pending, nil)
+				repo.EXPECT().GetPrimarySourceURL(gomock.Any(), int64(71)).Return(nil, nil)
+
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ int64, text string, kb dto.Keyboard) error {
+						assert.Contains(t, text, "Next")
+						assert.Equal(t, "competition:moderate:ajp:review:71", kb[2][0].Data)
+
+						return nil
+					})
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "review past the end tells how many were left undecided",
+			u:    adminUser(),
+			in: dto.Input{
+				ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:moderate:ajp:review:70",
+			},
+			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+				repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 69}, {ID: 70}}, nil)
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, "Это было последнее. Без решения осталось: 2.", dto.Keyboard{
+						dto.Row(dto.Button{Label: "👀 Смотреть с начала", Data: "competition:moderate:ajp:review:0"}),
+					}).
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "review with nothing pending",
+			u:    adminUser(),
+			in: dto.Input{
+				ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:moderate:ajp:review:0",
+			},
+			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+				repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
 				sender.EXPECT().Send(gomock.Any(), chatID, "Больше нет соревнований на проверке.").Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a decision made in the review brings up the next one",
+			u:    adminUser(),
+			in: dto.Input{
+				ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1",
+				CallbackData: "competition:moderate:70:reject:next",
+			},
+			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
+				repo.EXPECT().SetCompetitionStatus(gomock.Any(), int64(70), model.CompetitionStatusRejected).Return(true, nil)
+				repo.EXPECT().ListOwnersByCompetitionID(gomock.Any(), int64(70)).Return(nil, nil)
+				repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return([]*model.Competition{{ID: 71, Title: "Next"}}, nil)
+				repo.EXPECT().GetPrimarySourceURL(gomock.Any(), int64(71)).Return(nil, nil)
+
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+
+				decided := sender.EXPECT().
+					EditMessageWithKeyboard(gomock.Any(), chatID, int(messageID), "❌ Отклонено.", gomock.Any()).
+					Return(nil)
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).
+					After(decided).
+					DoAndReturn(func(_ context.Context, _ int64, text string, _ dto.Keyboard) error {
+						assert.Contains(t, text, "Next")
+
+						return nil
+					})
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)

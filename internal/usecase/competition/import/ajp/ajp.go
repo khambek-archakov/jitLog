@@ -1,7 +1,9 @@
-// Package ajp owns one daily import run: fetch AJP's own federation
-// events page, turn it into pending catalog entries nobody has to type in
-// by hand, and leave anything uncertain for the admin to decide via
-// competition/moderate (see that package's own "ajp:..." callbacks).
+// Package ajp turns AJP's own federation events page into pending catalog
+// entries nobody has to type in by hand, and leaves anything uncertain for
+// the admin to decide via competition/moderate (see that package's own
+// "ajp:..." callbacks). Importer does that for a page somebody already has
+// (see import/upload); UseCase also gets the page itself and reports a
+// failure to — that's one run of cmd/cron/competition_import/ajp.
 //
 // It never fetches a single event's own page (/en/event/{id}) — that's
 // bot-protected on the live site and explicitly off-limits — everything
@@ -13,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,20 +24,15 @@ import (
 	"github.com/khambek-archakov/jitLog/internal/usecase/internal/urlnorm"
 )
 
-// sourceURL is the one page this importer is ever allowed to read — never
+// SourceURL is the one page this importer is ever allowed to read — never
 // configurable, so a bad env var can't quietly point it somewhere else.
-const sourceURL = "https://ajptour.com/en/federation/1/events"
+const SourceURL = "https://ajptour.com/en/federation/1/events"
 
 // userAgent identifies this bot honestly rather than pretending to be a
 // browser — the site's own robots.txt allows this path for User-agent: *.
 const userAgent = "JitLogBot (+https://t.me/JitLogBot)"
 
-// maxCombinedMessageItems is the cutoff between "👀 Смотреть по одному"
-// (used on the first-ever run, or once a run creates more than this many)
-// and one message holding every new competition's own moderation buttons.
-const maxCombinedMessageItems = 10
-
-// Report summarizes exactly one Run — what it found, what it did (or
+// Report summarizes exactly one import — what it found, what it did (or
 // would have done, under --dry-run), and anything that needs a human's
 // attention. Nothing here depends on whether the run actually wrote to
 // the database, so the same type and the same FormatReport serve both a
@@ -42,6 +40,10 @@ const maxCombinedMessageItems = 10
 type Report struct {
 	TotalCards    int
 	CountryCounts map[string]int
+
+	// Matched is how many of those cards are from the places being
+	// imported at all.
+	Matched int
 
 	// Created holds, for a real run, the row exactly as the database
 	// returned it; for --dry-run, a Competition built in memory purely
@@ -55,12 +57,6 @@ type Report struct {
 	// itself was still imported as-is, this is purely a nudge to extend
 	// the dictionary.
 	UntranslatedCities []string
-
-	// FirstRun is true when no pending, author-less competition existed
-	// yet before this run — it and ">10 created" both switch the new-
-	// competitions notification from one-message-per-batch to the
-	// "✅ Одобрить все" / "👀 Смотреть по одному" summary.
-	FirstRun bool
 }
 
 // DiffNotice is one existing competition whose date or city the source
@@ -83,31 +79,58 @@ type SkippedCard struct {
 	Reason string
 }
 
-type UseCase struct {
+// PageError means there is nothing to import from the page at all: it's
+// some other page, or its layout has changed. Err is one of parse's own
+// errors, Reason says the same for a person.
+type PageError struct {
+	Reason string
+	Err    error
+}
+
+func (e *PageError) Error() string { return fmt.Sprintf("unusable page: %v", e.Err) }
+
+func (e *PageError) Unwrap() error { return e.Err }
+
+// Importer imports one already obtained page.
+type Importer struct {
 	bot         sender
 	repo        repo
-	pages       pageLoader
 	adminChatID int64
-	countries   map[string]struct{}
+	// places maps a country code to its wanted cities, all in upper case.
+	// An empty string among them means the whole country.
+	places      map[string][]string
 	cityDict    map[string]string
 	now         func() time.Time
 	sourceLabel string
 }
 
-// New builds the importer. countries is AJP_COUNTRIES already split on
-// comma — an empty (but non-nil) slice means "report only, import
-// nothing" (decision 5), which is different from the caller choosing its
-// own default list when the env var was unset entirely; New itself treats
-// both the same way (whatever it's handed is exactly what's enforced).
-func New(bot sender, r repo, pages pageLoader, adminChatID int64, countries []string, cityDict map[string]string) *UseCase {
-	set := make(map[string]struct{}, len(countries))
+// NewImporter builds an Importer. countries is AJP_COUNTRIES already split
+// on comma, each entry a country code or "country:city" — an empty slice means "report only, import nothing"
+// (decision 5), which is different from the caller choosing its own default
+// list when the env var was unset entirely; whatever it's handed is exactly
+// what's enforced.
+func NewImporter(bot sender, r repo, adminChatID int64, countries []string, cityDict map[string]string) *Importer {
+	places := make(map[string][]string)
+
 	for _, c := range countries {
-		set[strings.ToUpper(strings.TrimSpace(c))] = struct{}{}
+		country, city, _ := strings.Cut(strings.ToUpper(c), ":")
+		country = strings.TrimSpace(country)
+		places[country] = append(places[country], strings.TrimSpace(city))
 	}
 
-	return &UseCase{
-		bot: bot, repo: r, pages: pages, adminChatID: adminChatID, countries: set, cityDict: cityDict, now: time.Now,
-	}
+	return &Importer{bot: bot, repo: r, adminChatID: adminChatID, places: places, cityDict: cityDict, now: time.Now}
+}
+
+// UseCase is Importer plus where the page comes from.
+type UseCase struct {
+	*Importer
+
+	pages pageLoader
+}
+
+// New builds a UseCase — see NewImporter for countries.
+func New(bot sender, r repo, pages pageLoader, adminChatID int64, countries []string, cityDict map[string]string) *UseCase {
+	return &UseCase{Importer: NewImporter(bot, r, adminChatID, countries, cityDict), pages: pages}
 }
 
 // NewWithClock is New with an overridable clock — exported only so tests
@@ -122,20 +145,20 @@ func NewWithClock(
 	return uc
 }
 
-// SetSourceLabel adds a one-line "Источник: ..." note under every new-
-// competition notification this run sends (see sendNewCombined/
-// sendNewBatchSummary) — cmd/cron/competition_import/ajp sets this to the
-// file's own name when run with --from-file, so it's obvious the data
+// SetSourceLabel adds a one-line "Источник: ..." note under the new-
+// competitions notification — cmd/cron/competition_import/ajp sets this to
+// the file's own name when run with --from-file, so it's obvious the data
 // didn't come from the live site. Left empty (the default), nothing is
 // added.
-func (uc *UseCase) SetSourceLabel(label string) {
-	uc.sourceLabel = label
+func (im *Importer) SetSourceLabel(label string) {
+	im.sourceLabel = label
 }
 
-// Run performs one import. dryRun skips every database write and every
-// Telegram send except the one monitoring-failure message (there is
-// nothing to preview if the page itself never came back) — everything it
-// would otherwise have done instead fills the returned Report.
+// Run gets the page, imports it and tells the admin the outcome. dryRun
+// skips every database write and every Telegram send except the one
+// monitoring-failure message (there is nothing to preview if the page
+// itself never came back) — everything it would otherwise have done instead
+// fills the returned Report.
 func (uc *UseCase) Run(ctx context.Context, dryRun bool) (*Report, error) {
 	body, status, err := uc.pages.Load(ctx)
 	if err != nil {
@@ -146,58 +169,88 @@ func (uc *UseCase) Run(ctx context.Context, dryRun bool) (*Report, error) {
 		return nil, uc.monitoringFailure(ctx, fmt.Sprintf("у страницы статус %d", status))
 	}
 
-	events, err := parse.ParseEvents(body)
+	report, err := uc.Import(ctx, body, dryRun)
 
-	switch {
-	case errors.Is(err, parse.ErrNoEvents):
-		return nil, uc.monitoringFailure(ctx, "на странице нет ни одной карточки соревнования")
-
-	case errors.Is(err, parse.ErrMissingAttributes):
-		return nil, uc.monitoringFailure(ctx, "у карточек на странице не хватает нужных полей — похоже, вёрстка страницы изменилась")
-
-	case err != nil:
-		return nil, uc.monitoringFailure(ctx, fmt.Sprintf("страница не разбирается: %v", err))
+	var pageErr *PageError
+	if errors.As(err, &pageErr) {
+		return nil, uc.monitoringFailure(ctx, pageErr.Reason)
 	}
-
-	today := startOfDayUTC(uc.now())
-
-	report := &Report{TotalCards: len(events), CountryCounts: countByCountry(events)}
-
-	if len(uc.countries) == 0 {
-		return report, nil
-	}
-
-	pendingBefore, err := uc.repo.ListPendingUnauthored(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list pending unauthored competitions: %w", err)
-	}
-
-	report.FirstRun = len(pendingBefore) == 0
-
-	seenUntranslated := make(map[string]bool)
-
-	for _, event := range events {
-		if _, ok := uc.countries[strings.ToUpper(event.CountryCode)]; !ok {
-			continue
-		}
-
-		if err := uc.processEvent(ctx, event, today, dryRun, report, seenUntranslated); err != nil {
-			return nil, err
-		}
+		return nil, err
 	}
 
 	if dryRun {
 		return report, nil
 	}
 
-	if err := uc.notify(ctx, report); err != nil {
+	if err := uc.notifyNew(ctx, report.Created); err != nil {
+		return nil, err
+	}
+
+	if err := uc.NotifyDiffs(ctx, report.Diffs); err != nil {
 		return nil, err
 	}
 
 	return report, nil
 }
 
-func (uc *UseCase) processEvent(
+// Import saves whatever is new on the page and records what has changed,
+// without telling anybody — that's up to the caller. dryRun only fills the
+// Report and writes nothing. A page with nothing to import from at all is a
+// *PageError.
+func (im *Importer) Import(ctx context.Context, page string, dryRun bool) (*Report, error) {
+	events, err := parse.ParseEvents(page)
+	if err != nil {
+		return nil, &PageError{Reason: pageErrorReason(err), Err: err}
+	}
+
+	today := startOfDayUTC(im.now())
+	report := &Report{TotalCards: len(events), CountryCounts: countByCountry(events)}
+	seenUntranslated := make(map[string]bool)
+
+	for _, event := range events {
+		if !im.wants(event) {
+			continue
+		}
+
+		report.Matched++
+
+		if err := im.processEvent(ctx, event, today, dryRun, report, seenUntranslated); err != nil {
+			return nil, err
+		}
+	}
+
+	return report, nil
+}
+
+// wants reports whether event takes place somewhere being imported.
+func (im *Importer) wants(event parse.Event) bool {
+	cities, ok := im.places[strings.ToUpper(event.CountryCode)]
+	if !ok {
+		return false
+	}
+
+	// With no city to go by, it might be one of the wanted ones: let it
+	// through, so it's reported as skipped rather than lost silently.
+	if event.City == nil || slices.Contains(cities, "") {
+		return true
+	}
+
+	return slices.Contains(cities, strings.ToUpper(*event.City))
+}
+
+func pageErrorReason(err error) string {
+	switch {
+	case errors.Is(err, parse.ErrNoEvents):
+		return "на странице нет ни одной карточки соревнования"
+	case errors.Is(err, parse.ErrMissingAttributes):
+		return "у карточек на странице не хватает нужных полей — похоже, вёрстка страницы изменилась"
+	default:
+		return fmt.Sprintf("страница не разбирается: %v", err)
+	}
+}
+
+func (im *Importer) processEvent(
 	ctx context.Context, event parse.Event, today time.Time, dryRun bool, report *Report, seenUntranslated map[string]bool,
 ) error {
 	if event.City == nil {
@@ -217,7 +270,7 @@ func (uc *UseCase) processEvent(
 		return nil
 	}
 
-	russianCity, translated := translateCity(uc.cityDict, *event.City)
+	russianCity, translated := translateCity(im.cityDict, *event.City)
 	if !translated && !seenUntranslated[*event.City] {
 		seenUntranslated[*event.City] = true
 		report.UntranslatedCities = append(report.UntranslatedCities, *event.City)
@@ -228,21 +281,21 @@ func (uc *UseCase) processEvent(
 		endDatePtr = &endDate
 	}
 
-	source, err := uc.repo.FindSourceByURL(ctx, normalizedURL)
+	source, err := im.repo.FindSourceByURL(ctx, normalizedURL)
 
 	switch {
 	case errors.Is(err, model.ErrNotFound):
-		return uc.handleNew(ctx, event.Name, date, endDatePtr, russianCity, normalizedURL, dryRun, report)
+		return im.handleNew(ctx, event.Name, date, endDatePtr, russianCity, normalizedURL, dryRun, report)
 
 	case err == nil:
-		return uc.handleExisting(ctx, source.CompetitionID, date, endDatePtr, russianCity, dryRun, report)
+		return im.handleExisting(ctx, source.CompetitionID, date, endDatePtr, russianCity, dryRun, report)
 
 	default:
 		return fmt.Errorf("find competition source by url: %w", err)
 	}
 }
 
-func (uc *UseCase) handleNew(
+func (im *Importer) handleNew(
 	ctx context.Context, title string, date time.Time, endDate *time.Time, city, url string, dryRun bool,
 	report *Report,
 ) error {
@@ -251,13 +304,12 @@ func (uc *UseCase) handleNew(
 		return nil
 	}
 
-	created, err := uc.repo.CreateImportedCompetition(ctx, title, date, endDate, &city)
+	created, err := im.repo.CreateImportedCompetition(ctx, title, date, endDate, &city, url)
+	if errors.Is(err, model.ErrDuplicateSource) {
+		return nil // a user submitted this very link a moment ago.
+	}
 	if err != nil {
 		return fmt.Errorf("create imported competition: %w", err)
-	}
-
-	if err := uc.repo.AddCompetitionSource(ctx, created.ID, url, true); err != nil {
-		return fmt.Errorf("add competition source: %w", err)
 	}
 
 	report.Created = append(report.Created, created)
@@ -265,10 +317,10 @@ func (uc *UseCase) handleNew(
 	return nil
 }
 
-func (uc *UseCase) handleExisting(
+func (im *Importer) handleExisting(
 	ctx context.Context, competitionID int64, date time.Time, endDate *time.Time, city string, dryRun bool, report *Report,
 ) error {
-	existing, err := uc.repo.GetCompetition(ctx, competitionID)
+	existing, err := im.repo.GetCompetition(ctx, competitionID)
 	if err != nil {
 		return fmt.Errorf("get competition: %w", err)
 	}
@@ -281,7 +333,7 @@ func (uc *UseCase) handleExisting(
 		return nil
 	}
 
-	dismissed, err := uc.alreadyDismissed(ctx, existing.ID, date, endDate, city)
+	dismissed, err := im.alreadyDismissed(ctx, existing.ID, date, endDate, city)
 	if err != nil {
 		return err
 	}
@@ -291,7 +343,7 @@ func (uc *UseCase) handleExisting(
 	}
 
 	if !dryRun {
-		if err := uc.repo.CreateImportDiff(ctx, existing.ID, date, endDate, &city); err != nil {
+		if err := im.repo.CreateImportDiff(ctx, existing.ID, date, endDate, &city); err != nil {
 			return fmt.Errorf("create competition import diff: %w", err)
 		}
 	}
@@ -306,10 +358,10 @@ func (uc *UseCase) handleExisting(
 // alreadyDismissed reports whether the admin has already answered
 // "➡️ Оставить" to this exact proposal. A different one (the source moved
 // the date again) is a new question.
-func (uc *UseCase) alreadyDismissed(
+func (im *Importer) alreadyDismissed(
 	ctx context.Context, competitionID int64, date time.Time, endDate *time.Time, city string,
 ) (bool, error) {
-	diff, err := uc.repo.GetImportDiff(ctx, competitionID)
+	diff, err := im.repo.GetImportDiff(ctx, competitionID)
 	if errors.Is(err, model.ErrNotFound) {
 		return false, nil
 	}

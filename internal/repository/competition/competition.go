@@ -565,9 +565,11 @@ func (r *Repository) CreateCompetition(
 // CreateImportedCompetition is CreateCompetition's counterpart for an
 // automated import (currently just AJP) — created_by stays NULL, which is
 // otherwise never written by any other path, so it doubles as "nobody
-// submitted this by hand" for ListPendingUnauthored below.
+// submitted this by hand" for ListPendingUnauthored below. url becomes its
+// primary source in the same transaction: an entry left without one
+// wouldn't be recognized by the next import, which would add it again.
 func (r *Repository) CreateImportedCompetition(
-	ctx context.Context, title string, date time.Time, endDate *time.Time, city *string,
+	ctx context.Context, title string, date time.Time, endDate *time.Time, city *string, url string,
 ) (*model.Competition, error) {
 	const query = `
 		insert into competition (title, date, end_date, city, status, created_by)
@@ -575,20 +577,76 @@ func (r *Repository) CreateImportedCompetition(
 		returning id, title, date, end_date, city, status, created_by, created_at
 	`
 
-	c, err := scanCompetition(
-		r.db.QueryRow(ctx, query, title, date, endDate, city, competitionStatusToDB(model.CompetitionStatusPending)),
-	)
+	var c *model.Competition
+
+	err := tx.WithTx(ctx, r.db, func(ctx context.Context) error {
+		var err error
+
+		c, err = scanCompetition(
+			tx.QuerierFromContext(ctx, r.db).
+				QueryRow(ctx, query, title, date, endDate, city, competitionStatusToDB(model.CompetitionStatusPending)),
+		)
+		if err != nil {
+			return fmt.Errorf("create imported competition: %w", err)
+		}
+
+		return r.AddCompetitionSource(ctx, c.ID, url, true)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("create imported competition: %w", err)
+		return nil, err
 	}
 
 	return c, nil
 }
 
+// importLockKey is an arbitrary fixed id: pg_try_advisory_lock's keyspace is
+// shared by everything using this database, so every lock in this project
+// needs a constant of its own.
+const importLockKey = 725010001
+
+// importLockReleaseTimeout bounds giving the import lock back.
+const importLockReleaseTimeout = 5 * time.Second
+
+// TryImportLock makes sure only one import runs at a time, across processes
+// — the bot and cmd/cron/competition_import/ajp are two different ones. ok
+// is false when another import is already running; otherwise release must be
+// called once done.
+func (r *Repository) TryImportLock(ctx context.Context) (release func(), ok bool, err error) {
+	// The lock belongs to a connection, so it needs one of its own until
+	// it's released.
+	conn, err := r.db.Acquire(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("acquire import lock connection: %w", err)
+	}
+
+	if err := conn.QueryRow(ctx, `select pg_try_advisory_lock($1)`, importLockKey).Scan(&ok); err != nil {
+		conn.Release()
+		return nil, false, fmt.Errorf("acquire import lock: %w", err)
+	}
+
+	if !ok {
+		conn.Release()
+		return nil, false, nil
+	}
+
+	return func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), importLockReleaseTimeout)
+		defer cancel()
+
+		if _, err := conn.Exec(ctx, `select pg_advisory_unlock($1)`, importLockKey); err != nil {
+			// Back in the pool the connection would keep the lock held;
+			// closing it makes Postgres drop the lock.
+			_ = conn.Conn().Close(ctx)
+		}
+
+		conn.Release()
+	}, true, nil
+}
+
 // ListPendingUnauthored returns every pending competition nobody submitted
 // by hand (created_by is null — only an automated import ever leaves that),
-// ordered by id so a stable 0-based index can address one of them (see
-// competition/moderate's own "Смотреть по одному").
+// ordered by id — that's what lets competition/moderate's own "Смотреть по
+// одному" continue from the one it showed last.
 func (r *Repository) ListPendingUnauthored(ctx context.Context) ([]*model.Competition, error) {
 	const query = `
 		select id, title, date, end_date, city, status, created_by, created_at

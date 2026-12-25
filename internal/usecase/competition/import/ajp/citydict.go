@@ -4,20 +4,33 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/khambek-archakov/jitLog/configs"
 )
 
-// LoadCityDictionary reads a plain "English=Russian" per-line file (blank
-// lines and lines starting with # are ignored) into a lookup map — see
-// configs/ajp_cities.txt for the shipped starting dictionary.
+// DefaultCityDictionary is the dictionary shipped with the project, embedded
+// from configs/ajp_cities.txt.
+func DefaultCityDictionary() map[string]string {
+	return parseCityDictionary(configs.AJPCities)
+}
+
+// LoadCityDictionary reads a dictionary from a file instead — see
+// parseCityDictionary for its format.
 func LoadCityDictionary(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read city dictionary: %w", err)
 	}
 
+	return parseCityDictionary(string(data)), nil
+}
+
+// parseCityDictionary turns plain "English=Russian" lines (blank lines and
+// lines starting with # are ignored) into a lookup map.
+func parseCityDictionary(data string) map[string]string {
 	dict := make(map[string]string)
 
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -31,7 +44,7 @@ func LoadCityDictionary(path string) (map[string]string, error) {
 		dict[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 
-	return dict, nil
+	return dict
 }
 
 // translateCity looks city up in dict, falling back to city itself

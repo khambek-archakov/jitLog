@@ -18,6 +18,7 @@ func NewInput(update tgbotapi.Update) dto.Input {
 		in.MessageID = update.Message.MessageID
 		in.HasMessage = true
 		in.Text = update.Message.Text
+		in.Document = document(update.Message)
 		in.IsStartCmd = update.Message.IsCommand() && update.Message.Command() == "start"
 		if in.IsStartCmd {
 			in.StartPayload = update.Message.CommandArguments()
@@ -37,6 +38,22 @@ func NewInput(update tgbotapi.Update) dto.Input {
 	}
 
 	return in
+}
+
+// document returns the file attached to msg, or nil. Telegram describes a
+// GIF as a document too, for old clients' sake — that's not a file anybody
+// meant to send as one.
+func document(msg *tgbotapi.Message) *dto.Document {
+	if msg.Document == nil || msg.Animation != nil {
+		return nil
+	}
+
+	return &dto.Document{
+		FileID:   msg.Document.FileID,
+		Name:     msg.Document.FileName,
+		MIMEType: msg.Document.MimeType,
+		Size:     int64(msg.Document.FileSize),
+	}
 }
 
 func chatID(update tgbotapi.Update) int64 {

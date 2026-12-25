@@ -47,6 +47,7 @@ type mocks struct {
 	competitionDelete   *MockcompetitionDelete
 	competitionSubmit   *MockcompetitionSubmit
 	competitionModerate *MockcompetitionModerate
+	competitionUpload   *MockcompetitionUpload
 	competitionDrafts   *MockcompetitionDraft
 	competitionEdits    *MockcompetitionEditDraft
 	competitionMerges   *MockcompetitionMergeDraft
@@ -155,6 +156,7 @@ func run(t *testing.T, u *model.User, in dto.Input, prepare func(m mocks)) error
 		competitionDelete:   NewMockcompetitionDelete(ctrl),
 		competitionSubmit:   NewMockcompetitionSubmit(ctrl),
 		competitionModerate: NewMockcompetitionModerate(ctrl),
+		competitionUpload:   NewMockcompetitionUpload(ctrl),
 		competitionDrafts:   NewMockcompetitionDraft(ctrl),
 		competitionEdits:    NewMockcompetitionEditDraft(ctrl),
 		competitionMerges:   NewMockcompetitionMergeDraft(ctrl),
@@ -198,6 +200,7 @@ func run(t *testing.T, u *model.User, in dto.Input, prepare func(m mocks)) error
 		CompetitionDelete:     m.competitionDelete,
 		CompetitionSubmit:     m.competitionSubmit,
 		CompetitionModerate:   m.competitionModerate,
+		CompetitionUpload:     m.competitionUpload,
 		CompetitionDraft:      m.competitionDrafts,
 		CompetitionEditDraft:  m.competitionEdits,
 		CompetitionMergeDraft: m.competitionMerges,

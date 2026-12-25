@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/khambek-archakov/jitLog/internal/handler/update"
+	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
 )
 
 func TestNewInput(t *testing.T) {
@@ -32,6 +33,36 @@ func TestNewInput(t *testing.T) {
 		assert.True(t, in.HasMessage)
 		assert.Equal(t, "hi", in.Text)
 		assert.False(t, in.HasCallback)
+	})
+
+	t.Run("a file", func(t *testing.T) {
+		t.Parallel()
+
+		msg := &tgbotapi.Message{
+			From: &tgbotapi.User{ID: 42},
+			Chat: &tgbotapi.Chat{ID: 777},
+			Document: &tgbotapi.Document{
+				FileID: "f-1", FileName: "page.html", MimeType: "text/html", FileSize: 1024,
+			},
+		}
+
+		in := update.NewInput(tgbotapi.Update{Message: msg})
+
+		assert.True(t, in.HasMessage)
+		assert.Equal(t, &dto.Document{FileID: "f-1", Name: "page.html", MIMEType: "text/html", Size: 1024}, in.Document)
+	})
+
+	t.Run("a GIF isn't a file, though Telegram attaches it as one too", func(t *testing.T) {
+		t.Parallel()
+
+		msg := &tgbotapi.Message{
+			From:      &tgbotapi.User{ID: 42},
+			Chat:      &tgbotapi.Chat{ID: 777},
+			Animation: &tgbotapi.Animation{FileID: "f-1"},
+			Document:  &tgbotapi.Document{FileID: "f-1", MimeType: "video/mp4"},
+		}
+
+		assert.Nil(t, update.NewInput(tgbotapi.Update{Message: msg}).Document)
 	})
 
 	t.Run("/start command", func(t *testing.T) {

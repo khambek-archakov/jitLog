@@ -22,22 +22,33 @@ const (
 	callbackReviewZero = callbackModeratePrefix + "ajp:review:0"
 )
 
-// notify sends every admin message this run's Report calls for — at most
-// one for new competitions (shape depends on FirstRun/count, see
-// sendNewCombined/sendNewBatchSummary), plus one per detected diff.
-func (uc *UseCase) notify(ctx context.Context, report *Report) error {
-	if len(report.Created) > 0 {
-		if report.FirstRun || len(report.Created) > maxCombinedMessageItems {
-			if err := uc.sendNewBatchSummary(ctx, report.Created); err != nil {
-				return err
-			}
-		} else if err := uc.sendNewCombined(ctx, report.Created); err != nil {
-			return err
-		}
-	}
+// maxListedItems caps the list of new competitions in one message, to stay
+// well within Telegram's own 4096-character limit.
+const maxListedItems = 30
 
-	for _, d := range report.Diffs {
-		if err := uc.sendDiffNotice(ctx, d); err != nil {
+// notifyNew tells the admin about new competitions: a single one comes with
+// its own moderation buttons, several come as a list plus "✅ Одобрить все" /
+// "👀 Смотреть по одному". Both of those act on whatever is pending and
+// author-less at the moment they're tapped, not just on this list.
+//
+// Several competitions never share one message with buttons for each: a
+// decision on any of them rewrites the message it was made in (see
+// competition/moderate), which would take the others' buttons away.
+func (im *Importer) notifyNew(ctx context.Context, created []*model.Competition) error {
+	switch len(created) {
+	case 0:
+		return nil
+	case 1:
+		return im.sendNewCard(ctx, created[0])
+	default:
+		return im.sendNewList(ctx, created)
+	}
+}
+
+// NotifyDiffs asks the admin about each detected drift, one message each.
+func (im *Importer) NotifyDiffs(ctx context.Context, diffs []DiffNotice) error {
+	for _, d := range diffs {
+		if err := im.sendDiffNotice(ctx, d); err != nil {
 			return err
 		}
 	}
@@ -45,74 +56,74 @@ func (uc *UseCase) notify(ctx context.Context, report *Report) error {
 	return nil
 }
 
-// sendNewCombined is the default shape for a handful of new competitions
-// (not the first run, 10 or fewer) — one message, with every new
-// competition's own ✅/❌/🔗 row pair, exactly as competition/submit's own
-// moderationKeyboard shape (duplicated here rather than imported, per this
-// project's own small-interface-per-consumer convention — moderate.Handle
-// dispatches these identically regardless of where the message came from).
-func (uc *UseCase) sendNewCombined(ctx context.Context, created []*model.Competition) error {
+func (im *Importer) sendNewCard(ctx context.Context, c *model.Competition) error {
 	var text strings.Builder
 
-	fmt.Fprintf(&text, "AJP: %d новых соревнований на проверке", len(created))
+	text.WriteString("AJP: новое соревнование на проверке\n\n")
+	text.WriteString(competitionLine(c))
+	im.appendSourceLabel(&text)
 
-	kb := make(dto.Keyboard, 0, len(created)*2)
-
-	for _, c := range created {
-		text.WriteString("\n\n")
-		text.WriteString(competitionLine(c))
-
-		prefix := fmt.Sprintf("%s%d:", callbackModeratePrefix, c.ID)
-		kb = append(
-			kb,
-			dto.Row(
-				dto.Button{Label: "✅ Одобрить", Data: prefix + "approve"},
-				dto.Button{Label: "❌ Отклонить", Data: prefix + "reject"},
-			),
-			dto.Row(dto.Button{Label: "🔗 Это дубль", Data: prefix + "dup"}),
-		)
+	prefix := fmt.Sprintf("%s%d:", callbackModeratePrefix, c.ID)
+	kb := dto.Keyboard{
+		dto.Row(
+			dto.Button{Label: "✅ Одобрить", Data: prefix + "approve"},
+			dto.Button{Label: "❌ Отклонить", Data: prefix + "reject"},
+		),
+		dto.Row(dto.Button{Label: "🔗 Это дубль", Data: prefix + "dup"}),
 	}
 
-	uc.appendSourceLabel(&text)
-
-	return uc.bot.SendWithKeyboard(ctx, uc.adminChatID, text.String(), kb)
+	return im.bot.SendWithKeyboard(ctx, im.adminChatID, text.String(), kb)
 }
 
-// sendNewBatchSummary is the first-run/>10 shape — a short list plus
-// "✅ Одобрить все" / "👀 Смотреть по одному", both handled by
-// competition/moderate against whatever is pending and author-less live
-// at the moment they're tapped (not frozen to this run's own batch).
-func (uc *UseCase) sendNewBatchSummary(ctx context.Context, created []*model.Competition) error {
+func (im *Importer) sendNewList(ctx context.Context, created []*model.Competition) error {
 	var text strings.Builder
 
-	fmt.Fprintf(&text, "AJP: %d новых соревнований на проверке", len(created))
+	fmt.Fprintf(&text, "AJP: новых соревнований на проверке — %d\n", len(created))
 
-	for _, c := range created {
-		fmt.Fprintf(&text, "\n• %s — %s", c.Title, dateLabel(c))
-	}
+	text.WriteString(FormatCompetitions(created))
+	im.appendSourceLabel(&text)
 
-	uc.appendSourceLabel(&text)
+	return im.bot.SendWithKeyboard(ctx, im.adminChatID, text.String(), PendingKeyboard())
+}
 
-	kb := dto.Keyboard{
+// PendingKeyboard holds the buttons for deciding on everything imported and
+// still pending, whichever import it came from.
+func PendingKeyboard() dto.Keyboard {
+	return dto.Keyboard{
 		dto.Row(dto.Button{Label: "✅ Одобрить все", Data: callbackApproveAll}),
 		dto.Row(dto.Button{Label: "👀 Смотреть по одному", Data: callbackReviewZero}),
 	}
+}
 
-	return uc.bot.SendWithKeyboard(ctx, uc.adminChatID, text.String(), kb)
+// FormatCompetitions lists competitions one per line, each line starting
+// with a newline, cut off at maxListedItems.
+func FormatCompetitions(competitions []*model.Competition) string {
+	var b strings.Builder
+
+	for i, c := range competitions {
+		if i == maxListedItems {
+			fmt.Fprintf(&b, "\n…и ещё %d", len(competitions)-i)
+			break
+		}
+
+		fmt.Fprintf(&b, "\n• %s — %s", c.Title, dateLabel(c))
+	}
+
+	return b.String()
 }
 
 // appendSourceLabel adds "Источник: файл X" under a new-competitions
 // message when this run read from a file (see SetSourceLabel) — a diff
 // notice never gets this line, only new-competition messages do.
-func (uc *UseCase) appendSourceLabel(text *strings.Builder) {
-	if uc.sourceLabel == "" {
+func (im *Importer) appendSourceLabel(text *strings.Builder) {
+	if im.sourceLabel == "" {
 		return
 	}
 
-	fmt.Fprintf(text, "\n\nИсточник: %s", uc.sourceLabel)
+	fmt.Fprintf(text, "\n\nИсточник: %s", im.sourceLabel)
 }
 
-func (uc *UseCase) sendDiffNotice(ctx context.Context, d DiffNotice) error {
+func (im *Importer) sendDiffNotice(ctx context.Context, d DiffNotice) error {
 	oldCity := "—"
 	if d.Competition.City != nil && *d.Competition.City != "" {
 		oldCity = *d.Competition.City
@@ -133,7 +144,7 @@ func (uc *UseCase) sendDiffNotice(ctx context.Context, d DiffNotice) error {
 		),
 	}
 
-	return uc.bot.SendWithKeyboard(ctx, uc.adminChatID, text, kb)
+	return im.bot.SendWithKeyboard(ctx, im.adminChatID, text, kb)
 }
 
 func competitionLine(c *model.Competition) string {
