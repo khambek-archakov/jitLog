@@ -137,33 +137,18 @@ func (m *Mockrepo) EXPECT() *MockrepoMockRecorder {
 	return m.recorder
 }
 
-// AddCompetitionSource mocks base method.
-func (m *Mockrepo) AddCompetitionSource(ctx context.Context, competitionID int64, url string, isPrimary bool) error {
+// AttachUserCompetition mocks base method.
+func (m *Mockrepo) AttachUserCompetition(ctx context.Context, userCompetitionID, competitionID int64, url string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AddCompetitionSource", ctx, competitionID, url, isPrimary)
+	ret := m.ctrl.Call(m, "AttachUserCompetition", ctx, userCompetitionID, competitionID, url)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// AddCompetitionSource indicates an expected call of AddCompetitionSource.
-func (mr *MockrepoMockRecorder) AddCompetitionSource(ctx, competitionID, url, isPrimary any) *gomock.Call {
+// AttachUserCompetition indicates an expected call of AttachUserCompetition.
+func (mr *MockrepoMockRecorder) AttachUserCompetition(ctx, userCompetitionID, competitionID, url any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddCompetitionSource", reflect.TypeOf((*Mockrepo)(nil).AddCompetitionSource), ctx, competitionID, url, isPrimary)
-}
-
-// CreateCompetition mocks base method.
-func (m *Mockrepo) CreateCompetition(ctx context.Context, title string, date time.Time, endDate *time.Time, city *string, createdBy int64) (*model.Competition, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateCompetition", ctx, title, date, endDate, city, createdBy)
-	ret0, _ := ret[0].(*model.Competition)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CreateCompetition indicates an expected call of CreateCompetition.
-func (mr *MockrepoMockRecorder) CreateCompetition(ctx, title, date, endDate, city, createdBy any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateCompetition", reflect.TypeOf((*Mockrepo)(nil).CreateCompetition), ctx, title, date, endDate, city, createdBy)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AttachUserCompetition", reflect.TypeOf((*Mockrepo)(nil).AttachUserCompetition), ctx, userCompetitionID, competitionID, url)
 }
 
 // FindCandidates mocks base method.
@@ -196,6 +181,21 @@ func (mr *MockrepoMockRecorder) FindSourceByURL(ctx, url any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSourceByURL", reflect.TypeOf((*Mockrepo)(nil).FindSourceByURL), ctx, url)
 }
 
+// GetCompetition mocks base method.
+func (m *Mockrepo) GetCompetition(ctx context.Context, id int64) (*model.Competition, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCompetition", ctx, id)
+	ret0, _ := ret[0].(*model.Competition)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCompetition indicates an expected call of GetCompetition.
+func (mr *MockrepoMockRecorder) GetCompetition(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCompetition", reflect.TypeOf((*Mockrepo)(nil).GetCompetition), ctx, id)
+}
+
 // GetUserCompetition mocks base method.
 func (m *Mockrepo) GetUserCompetition(ctx context.Context, id int64) (*model.UserCompetition, error) {
 	m.ctrl.T.Helper()
@@ -223,4 +223,19 @@ func (m *Mockrepo) LinkUserCompetition(ctx context.Context, userCompetitionID, c
 func (mr *MockrepoMockRecorder) LinkUserCompetition(ctx, userCompetitionID, competitionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LinkUserCompetition", reflect.TypeOf((*Mockrepo)(nil).LinkUserCompetition), ctx, userCompetitionID, competitionID)
+}
+
+// SubmitCompetition mocks base method.
+func (m *Mockrepo) SubmitCompetition(ctx context.Context, c *model.UserCompetition, createdBy int64) (*model.Competition, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SubmitCompetition", ctx, c, createdBy)
+	ret0, _ := ret[0].(*model.Competition)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SubmitCompetition indicates an expected call of SubmitCompetition.
+func (mr *MockrepoMockRecorder) SubmitCompetition(ctx, c, createdBy any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubmitCompetition", reflect.TypeOf((*Mockrepo)(nil).SubmitCompetition), ctx, c, createdBy)
 }

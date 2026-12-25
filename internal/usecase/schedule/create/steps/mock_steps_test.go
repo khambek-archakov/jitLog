@@ -136,33 +136,19 @@ func (m *MockdraftRepo) EXPECT() *MockdraftRepoMockRecorder {
 	return m.recorder
 }
 
-// CreateSlot mocks base method.
-func (m *MockdraftRepo) CreateSlot(ctx context.Context, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType) (*model.ScheduleSlot, error) {
+// CreateSlotFromDraft mocks base method.
+func (m *MockdraftRepo) CreateSlotFromDraft(ctx context.Context, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType) (*model.ScheduleSlot, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateSlot", ctx, userID, dayOfWeek, timeMinutes, trainingType)
+	ret := m.ctrl.Call(m, "CreateSlotFromDraft", ctx, userID, dayOfWeek, timeMinutes, trainingType)
 	ret0, _ := ret[0].(*model.ScheduleSlot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CreateSlot indicates an expected call of CreateSlot.
-func (mr *MockdraftRepoMockRecorder) CreateSlot(ctx, userID, dayOfWeek, timeMinutes, trainingType any) *gomock.Call {
+// CreateSlotFromDraft indicates an expected call of CreateSlotFromDraft.
+func (mr *MockdraftRepoMockRecorder) CreateSlotFromDraft(ctx, userID, dayOfWeek, timeMinutes, trainingType any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateSlot", reflect.TypeOf((*MockdraftRepo)(nil).CreateSlot), ctx, userID, dayOfWeek, timeMinutes, trainingType)
-}
-
-// DeleteDraft mocks base method.
-func (m *MockdraftRepo) DeleteDraft(ctx context.Context, userID int64) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteDraft", ctx, userID)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// DeleteDraft indicates an expected call of DeleteDraft.
-func (mr *MockdraftRepoMockRecorder) DeleteDraft(ctx, userID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteDraft", reflect.TypeOf((*MockdraftRepo)(nil).DeleteDraft), ctx, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateSlotFromDraft", reflect.TypeOf((*MockdraftRepo)(nil).CreateSlotFromDraft), ctx, userID, dayOfWeek, timeMinutes, trainingType)
 }
 
 // UpdateDraft mocks base method.

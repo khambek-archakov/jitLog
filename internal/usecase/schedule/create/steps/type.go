@@ -31,8 +31,13 @@ func NewType(bot sender, repo draftRepo) *TypeStep {
 }
 
 func (s *TypeStep) Handle(ctx context.Context, d *model.ScheduleDraft, in dto.Input) error {
-	if !in.HasCallback {
+	if !in.HasCallback && !in.HasMessage {
 		return nil
+	}
+
+	if !in.HasCallback {
+		// Only a button answers this one — ask again rather than stay silent.
+		return s.bot.SendWithKeyboard(ctx, in.ChatID, typeQuestion, typeKeyboard())
 	}
 
 	if in.CallbackData == callbackBack {
@@ -51,13 +56,9 @@ func (s *TypeStep) Handle(ctx context.Context, d *model.ScheduleDraft, in dto.In
 		return fmt.Errorf("schedule draft %d has no time set", d.ID)
 	}
 
-	slot, err := s.repo.CreateSlot(ctx, d.UserID, *d.DayOfWeek, *d.TimeMinutes, trainingType)
+	slot, err := s.repo.CreateSlotFromDraft(ctx, d.UserID, *d.DayOfWeek, *d.TimeMinutes, trainingType)
 	if err != nil {
 		return fmt.Errorf("create schedule slot: %w", err)
-	}
-
-	if err := s.repo.DeleteDraft(ctx, d.UserID); err != nil {
-		return fmt.Errorf("delete schedule draft: %w", err)
 	}
 
 	if err := s.bot.AnswerCallback(ctx, in.CallbackID); err != nil {

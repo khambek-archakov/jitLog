@@ -3,7 +3,9 @@ package update_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/khambek-archakov/jitLog/internal/handler/update"
+	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
 )
 
@@ -58,6 +61,37 @@ func (f *fakeUseCase) callCount() int {
 	return len(f.calls)
 }
 
+// routeFunc is an update.UseCase for a test that cares about its own call's
+// context.
+type routeFunc func(ctx context.Context, in dto.Input) error
+
+func (f routeFunc) Route(ctx context.Context, in dto.Input) error { return f(ctx, in) }
+
+// fakeReplier records what the handler itself tells the user.
+type fakeReplier struct {
+	mu       sync.Mutex
+	answered []string
+	sent     []string
+}
+
+func (f *fakeReplier) Send(_ context.Context, _ int64, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.sent = append(f.sent, text)
+
+	return nil
+}
+
+func (f *fakeReplier) AnswerCallback(_ context.Context, callbackID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.answered = append(f.answered, callbackID)
+
+	return nil
+}
+
 func messageUpdate(text string) tgbotapi.Update {
 	return messageUpdateFrom(42, text)
 }
@@ -80,7 +114,7 @@ func TestHandler_Handle(t *testing.T) {
 		t.Parallel()
 
 		uc := &fakeUseCase{}
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, 1)
 		updates <- messageUpdate("hi")
@@ -103,7 +137,7 @@ func TestHandler_Handle(t *testing.T) {
 		t.Parallel()
 
 		uc := &fakeUseCase{}
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, 1)
 		updates <- messageUpdate("hi")
@@ -120,7 +154,7 @@ func TestHandler_Handle(t *testing.T) {
 		t.Parallel()
 
 		uc := &fakeUseCase{}
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, 2)
 		updates <- tgbotapi.Update{}
@@ -138,7 +172,7 @@ func TestHandler_Handle(t *testing.T) {
 		t.Parallel()
 
 		uc := &fakeUseCase{}
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, 1)
 		updates <- tgbotapi.Update{
@@ -169,7 +203,7 @@ func TestHandler_Handle(t *testing.T) {
 			return nil
 		}}
 
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, 2)
 		updates <- messageUpdate("first, panics")
@@ -187,7 +221,7 @@ func TestHandler_Handle(t *testing.T) {
 		t.Parallel()
 
 		uc := &fakeUseCase{fn: func(dto.Input) error { return errors.New("fail") }}
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, 1)
 		updates <- messageUpdate("hi")
@@ -220,7 +254,7 @@ func TestHandler_Handle(t *testing.T) {
 			return nil
 		}}
 
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		const n = 5
 
@@ -256,7 +290,7 @@ func TestHandler_Handle(t *testing.T) {
 			return nil
 		}}
 
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update, n)
 		for i := int64(0); i < n; i++ {
@@ -279,7 +313,7 @@ func TestHandler_Handle(t *testing.T) {
 		t.Parallel()
 
 		uc := &fakeUseCase{}
-		h := update.New(uc, slog.Default())
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
 
 		updates := make(chan tgbotapi.Update)
 
@@ -299,4 +333,233 @@ func TestHandler_Handle(t *testing.T) {
 			t.Fatal("Handle did not return after ctx was cancelled")
 		}
 	})
+}
+
+// runToCompletion feeds the handler every update at once and shuts it down
+// right away: Handle must still process all of them before returning.
+func runToCompletion(t *testing.T, h *update.Handler, all ...tgbotapi.Update) {
+	t.Helper()
+
+	updates := make(chan tgbotapi.Update, len(all))
+	for _, upd := range all {
+		updates <- upd
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	done := make(chan struct{})
+
+	go func() {
+		h.Handle(ctx, updates)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Handle did not return")
+	}
+}
+
+func TestHandler_Shutdown(t *testing.T) {
+	t.Parallel()
+
+	t.Run("updates already received are processed before Handle returns", func(t *testing.T) {
+		t.Parallel()
+
+		var processed, cancelled atomic.Int32
+
+		h := update.New(routeFunc(func(ctx context.Context, _ dto.Input) error {
+			time.Sleep(5 * time.Millisecond)
+
+			if ctx.Err() != nil {
+				cancelled.Add(1)
+			}
+
+			processed.Add(1)
+
+			return nil
+		}), &fakeReplier{}, slog.New(slog.DiscardHandler))
+
+		runToCompletion(
+			t, h, messageUpdateFrom(1, "a"), messageUpdateFrom(1, "b"), messageUpdateFrom(2, "c"), messageUpdateFrom(3, "d"),
+		)
+
+		assert.EqualValues(t, 4, processed.Load())
+		assert.Zero(t, cancelled.Load(), "shutting down must not cancel work in progress")
+	})
+}
+
+func TestHandler_Queueing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("one user's updates are processed in the order they arrived", func(t *testing.T) {
+		t.Parallel()
+
+		uc := &fakeUseCase{}
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
+
+		const n = 50
+
+		all := make([]tgbotapi.Update, 0, n)
+		want := make([]string, 0, n)
+
+		for i := range n {
+			text := strconv.Itoa(i)
+			all = append(all, messageUpdate(text))
+			want = append(want, text)
+		}
+
+		runToCompletion(t, h, all...)
+
+		got := make([]string, 0, n)
+		for _, in := range uc.calls {
+			got = append(got, in.Text)
+		}
+
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("one user's flood holds nobody else up", func(t *testing.T) {
+		t.Parallel()
+
+		const flooder, other int64 = 1, 2
+
+		release := make(chan struct{})
+		otherDone := make(chan struct{})
+
+		uc := &fakeUseCase{fn: func(in dto.Input) error {
+			if in.TelegramID == other {
+				close(otherDone)
+				return nil
+			}
+
+			<-release
+
+			return nil
+		}}
+
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
+
+		// Several times more than there are processing slots.
+		const flood = 90
+
+		updates := make(chan tgbotapi.Update, flood+1)
+		for range flood {
+			updates <- messageUpdateFrom(flooder, "hi")
+		}
+
+		updates <- messageUpdateFrom(other, "hi")
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		go h.Handle(ctx, updates)
+
+		select {
+		case <-otherDone:
+		case <-time.After(2 * time.Second):
+			t.Error("the other user is still waiting")
+		}
+
+		close(release)
+	})
+
+	t.Run("a burst past the per-user limit is dropped, not kept in memory", func(t *testing.T) {
+		t.Parallel()
+
+		release := make(chan struct{})
+		uc := &fakeUseCase{fn: func(dto.Input) error { <-release; return nil }}
+		h := update.New(uc, &fakeReplier{}, slog.New(slog.DiscardHandler))
+
+		const burst = 500
+
+		updates := make(chan tgbotapi.Update, burst)
+		for range burst {
+			updates <- messageUpdate("hi")
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		done := make(chan struct{})
+
+		go func() {
+			h.Handle(ctx, updates)
+			close(done)
+		}()
+
+		require.Eventually(t, func() bool { return len(updates) == 0 }, time.Second, time.Millisecond)
+		close(release)
+		<-done
+
+		// The limit itself, plus the one that may have been picked up
+		// while the rest were still arriving.
+		assert.GreaterOrEqual(t, uc.callCount(), 100)
+		assert.LessOrEqual(t, uc.callCount(), 101)
+	})
+}
+
+func TestHandler_FailureReply(t *testing.T) {
+	t.Parallel()
+
+	const failureText = "Что-то пошло не так 😕\nПопробуй ещё раз чуть позже."
+
+	callback := tgbotapi.Update{CallbackQuery: &tgbotapi.CallbackQuery{
+		ID: "cb-1", From: &tgbotapi.User{ID: 42}, Message: &tgbotapi.Message{MessageID: 1, Chat: &tgbotapi.Chat{ID: 42}},
+	}}
+
+	tests := []struct {
+		name         string
+		upd          tgbotapi.Update
+		fn           func(dto.Input) error
+		wantSent     []string
+		wantAnswered []string
+	}{
+		{
+			name: "success adds nothing",
+			upd:  callback,
+			fn:   func(dto.Input) error { return nil },
+		},
+		{
+			name:         "an error is reported and the button stops spinning",
+			upd:          callback,
+			fn:           func(dto.Input) error { return errors.New("fail") },
+			wantSent:     []string{failureText},
+			wantAnswered: []string{"cb-1"},
+		},
+		{
+			name:         "a panic is reported the same way",
+			upd:          callback,
+			fn:           func(dto.Input) error { panic("boom") },
+			wantSent:     []string{failureText},
+			wantAnswered: []string{"cb-1"},
+		},
+		{
+			name: "someone who blocked the bot isn't written to",
+			upd:  messageUpdate("hi"),
+			fn:   func(dto.Input) error { return fmt.Errorf("send: %w", model.ErrUserBlockedBot) },
+		},
+		{
+			name:         "a callback without its message has no chat to write to, but is still answered",
+			upd:          tgbotapi.Update{CallbackQuery: &tgbotapi.CallbackQuery{ID: "cb-2", From: &tgbotapi.User{ID: 42}}},
+			fn:           func(dto.Input) error { return errors.New("fail") },
+			wantAnswered: []string{"cb-2"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			replier := &fakeReplier{}
+			h := update.New(&fakeUseCase{fn: tc.fn}, replier, slog.New(slog.DiscardHandler))
+
+			runToCompletion(t, h, tc.upd)
+
+			assert.Equal(t, tc.wantSent, replier.sent)
+			assert.Equal(t, tc.wantAnswered, replier.answered)
+		})
+	}
 }

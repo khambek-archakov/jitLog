@@ -137,17 +137,17 @@ func (m *MocktrainingRepo) EXPECT() *MocktrainingRepoMockRecorder {
 }
 
 // DeleteTraining mocks base method.
-func (m *MocktrainingRepo) DeleteTraining(ctx context.Context, id int64) error {
+func (m *MocktrainingRepo) DeleteTraining(ctx context.Context, id, userID int64) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteTraining", ctx, id)
+	ret := m.ctrl.Call(m, "DeleteTraining", ctx, id, userID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // DeleteTraining indicates an expected call of DeleteTraining.
-func (mr *MocktrainingRepoMockRecorder) DeleteTraining(ctx, id any) *gomock.Call {
+func (mr *MocktrainingRepoMockRecorder) DeleteTraining(ctx, id, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteTraining", reflect.TypeOf((*MocktrainingRepo)(nil).DeleteTraining), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteTraining", reflect.TypeOf((*MocktrainingRepo)(nil).DeleteTraining), ctx, id, userID)
 }
 
 // GetTraining mocks base method.

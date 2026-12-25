@@ -137,17 +137,17 @@ func (m *MockcompetitionRepo) EXPECT() *MockcompetitionRepoMockRecorder {
 }
 
 // DeleteUserCompetition mocks base method.
-func (m *MockcompetitionRepo) DeleteUserCompetition(ctx context.Context, id int64) error {
+func (m *MockcompetitionRepo) DeleteUserCompetition(ctx context.Context, id, userID int64) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteUserCompetition", ctx, id)
+	ret := m.ctrl.Call(m, "DeleteUserCompetition", ctx, id, userID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // DeleteUserCompetition indicates an expected call of DeleteUserCompetition.
-func (mr *MockcompetitionRepoMockRecorder) DeleteUserCompetition(ctx, id any) *gomock.Call {
+func (mr *MockcompetitionRepoMockRecorder) DeleteUserCompetition(ctx, id, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteUserCompetition", reflect.TypeOf((*MockcompetitionRepo)(nil).DeleteUserCompetition), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteUserCompetition", reflect.TypeOf((*MockcompetitionRepo)(nil).DeleteUserCompetition), ctx, id, userID)
 }
 
 // GetUserCompetition mocks base method.

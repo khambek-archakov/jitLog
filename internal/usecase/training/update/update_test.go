@@ -3,6 +3,7 @@ package update_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,6 +147,21 @@ func TestUseCase_Handle(t *testing.T) {
 		},
 
 		{
+			name: "a future calendar day is just acknowledged",
+			in: dto.Input{
+				ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1",
+				CallbackData: "training:edit:7:date:pick:2999-01-01",
+			},
+			prepare: func(sender *Mocksender, repo *MocktrainingRepo) {
+				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
 			name: "picking a calendar day updates the date and shows the card",
 			in: dto.Input{
 				ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1",
@@ -155,8 +171,8 @@ func TestUseCase_Handle(t *testing.T) {
 				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), gomock.Any(), model.TrainingTypeGi, int32(60), gomock.Nil(), gomock.Nil()).
-					DoAndReturn(func(_ context.Context, _ int64, date time.Time, tt model.TrainingType, d int32, _ *int16, n *string) (*model.Training, error) {
+					UpdateTraining(gomock.Any(), int64(7), userID, gomock.Any(), model.TrainingTypeGi, int32(60), gomock.Nil(), gomock.Nil()).
+					DoAndReturn(func(_ context.Context, _, _ int64, date time.Time, tt model.TrainingType, d int32, _ *int16, n *string) (*model.Training, error) {
 						assert.Equal(t, "2026-03-20", date.Format("2006-01-02"))
 
 						return &model.Training{ID: 7, Date: date, TrainingType: tt, DurationMinutes: d}, nil
@@ -224,7 +240,7 @@ func TestUseCase_Handle(t *testing.T) {
 				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeNoGi, int32(60), gomock.Nil(), gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeNoGi, int32(60), gomock.Nil(), gomock.Nil()).
 					Return(&model.Training{ID: 7, Date: date, TrainingType: model.TrainingTypeNoGi, DurationMinutes: 60}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -293,7 +309,7 @@ func TestUseCase_Handle(t *testing.T) {
 				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(90), gomock.Nil(), gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(90), gomock.Nil(), gomock.Nil()).
 					Return(&model.Training{ID: 7, Date: date, TrainingType: model.TrainingTypeGi, DurationMinutes: 90}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -401,7 +417,7 @@ func TestUseCase_Handle(t *testing.T) {
 				var rounds int16 = 5
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(60), &rounds, gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(60), &rounds, gomock.Nil()).
 					Return(&model.Training{ID: 7, Date: date, TrainingType: model.TrainingTypeGi, DurationMinutes: 60, Rounds: &rounds}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -505,7 +521,7 @@ func TestUseCase_Handle(t *testing.T) {
 
 			uc := update.New(mockSender, mockRepo)
 
-			err := uc.Handle(context.Background(), userID, tc.in)
+			err := uc.Handle(context.Background(), &model.User{ID: userID}, tc.in)
 
 			tc.expected(t, err)
 		})
@@ -566,12 +582,53 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(45), gomock.Nil(), gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(45), gomock.Nil(), gomock.Nil()).
 					Return(&model.Training{ID: 7, Date: date, TrainingType: model.TrainingTypeGi, DurationMinutes: 45}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
 
 				sender.EXPECT().SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a photo instead of a note doesn't wipe it",
+			d:    &model.TrainingEditDraft{UserID: userID, TrainingID: 7, Field: model.TrainingEditFieldNotes},
+			in:   dto.Input{ChatID: chatID, HasMessage: true},
+			prepare: func(sender *Mocksender, repo *MocktrainingRepo) {
+				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
+				sender.EXPECT().Send(gomock.Any(), chatID, "Заметка — это текст: напиши её сообщением.").Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a note that wouldn't fit the card is re-asked",
+			d:    &model.TrainingEditDraft{UserID: userID, TrainingID: 7, Field: model.TrainingEditFieldNotes},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: strings.Repeat("я", 1001)},
+			prepare: func(sender *Mocksender, repo *MocktrainingRepo) {
+				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
+				sender.EXPECT().
+					Send(gomock.Any(), chatID, "Слишком длинно 🤔\nЗаметка — максимум 1000 символов.").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a duration too long to be real is re-asked, never wraps around int32",
+			d:    &model.TrainingEditDraft{UserID: userID, TrainingID: 7, Field: model.TrainingEditFieldDuration},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "4294967356"},
+			prepare: func(sender *Mocksender, repo *MocktrainingRepo) {
+				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
+				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)
@@ -586,8 +643,8 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(60), gomock.Nil(), gomock.Any()).
-					DoAndReturn(func(_ context.Context, _ int64, _ time.Time, _ model.TrainingType, _ int32, _ *int16, notes *string) (*model.Training, error) {
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(60), gomock.Nil(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, _, _ int64, _ time.Time, _ model.TrainingType, _ int32, _ *int16, notes *string) (*model.Training, error) {
 						require.NotNil(t, notes)
 						assert.Equal(t, "new note", *notes)
 
@@ -613,7 +670,7 @@ func TestUseCase_Continue(t *testing.T) {
 				var zero int16
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(60), &zero, gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(60), &zero, gomock.Nil()).
 					Return(&model.Training{ID: 7, Date: date, TrainingType: model.TrainingTypeGi, DurationMinutes: 60, Rounds: &zero}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
@@ -635,7 +692,7 @@ func TestUseCase_Continue(t *testing.T) {
 				var six int16 = 6
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(60), &six, gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(60), &six, gomock.Nil()).
 					Return(&model.Training{ID: 7, Date: date, TrainingType: model.TrainingTypeGi, DurationMinutes: 60, Rounds: &six}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
@@ -694,7 +751,7 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetTraining(gomock.Any(), int64(7)).Return(baseTraining(), nil)
 
 				repo.EXPECT().
-					UpdateTraining(gomock.Any(), int64(7), date, model.TrainingTypeGi, int32(45), gomock.Nil(), gomock.Nil()).
+					UpdateTraining(gomock.Any(), int64(7), userID, date, model.TrainingTypeGi, int32(45), gomock.Nil(), gomock.Nil()).
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {

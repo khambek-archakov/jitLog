@@ -252,20 +252,22 @@ func (r *Repository) ChangeBelt(
 			return nil
 		}
 
-		_, err := q.Exec(
-			ctx, `insert into belt_promotion (user_id, belt, promoted_at) values ($1, $2, $3)`,
+		// "on conflict do nothing", not a caught unique violation: Postgres
+		// aborts the whole transaction on any error, so catching it here
+		// would still roll the belt change back.
+		tag, err := q.Exec(
+			ctx, `
+				insert into belt_promotion (user_id, belt, promoted_at)
+				values ($1, $2, $3)
+				on conflict (user_id, belt) do nothing
+			`,
 			userID, beltToDB(newBelt), promotedAt,
 		)
 		if err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
-				return nil
-			}
-
 			return fmt.Errorf("add belt promotion: %w", err)
 		}
 
-		recorded = true
+		recorded = tag.RowsAffected() > 0
 
 		return nil
 	})

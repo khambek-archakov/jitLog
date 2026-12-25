@@ -13,4 +13,9 @@ type CompetitionImportDiff struct {
 	ProposedEndDate *time.Time
 	ProposedCity    *string
 	CreatedAt       time.Time
+
+	// DismissedAt is when the admin chose "➡️ Оставить". The row is kept
+	// so the next import runs know this exact proposal has been turned
+	// down and don't bring it up again.
+	DismissedAt *time.Time
 }

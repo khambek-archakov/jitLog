@@ -81,31 +81,31 @@ func (m *MocktrainingCreate) EXPECT() *MocktrainingCreateMockRecorder {
 }
 
 // Begin mocks base method.
-func (m *MocktrainingCreate) Begin(ctx context.Context, userID int64, in dto.Input) error {
+func (m *MocktrainingCreate) Begin(ctx context.Context, u *model.User, in dto.Input) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Begin", ctx, userID, in)
+	ret := m.ctrl.Call(m, "Begin", ctx, u, in)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Begin indicates an expected call of Begin.
-func (mr *MocktrainingCreateMockRecorder) Begin(ctx, userID, in any) *gomock.Call {
+func (mr *MocktrainingCreateMockRecorder) Begin(ctx, u, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MocktrainingCreate)(nil).Begin), ctx, userID, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MocktrainingCreate)(nil).Begin), ctx, u, in)
 }
 
 // Continue mocks base method.
-func (m *MocktrainingCreate) Continue(ctx context.Context, d *model.TrainingDraft, in dto.Input) error {
+func (m *MocktrainingCreate) Continue(ctx context.Context, u *model.User, d *model.TrainingDraft, in dto.Input) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Continue", ctx, d, in)
+	ret := m.ctrl.Call(m, "Continue", ctx, u, d, in)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Continue indicates an expected call of Continue.
-func (mr *MocktrainingCreateMockRecorder) Continue(ctx, d, in any) *gomock.Call {
+func (mr *MocktrainingCreateMockRecorder) Continue(ctx, u, d, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Continue", reflect.TypeOf((*MocktrainingCreate)(nil).Continue), ctx, d, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Continue", reflect.TypeOf((*MocktrainingCreate)(nil).Continue), ctx, u, d, in)
 }
 
 // MocktrainingInfo is a mock of trainingInfo interface.
@@ -223,17 +223,17 @@ func (mr *MocktrainingUpdateMockRecorder) Continue(ctx, d, in any) *gomock.Call 
 }
 
 // Handle mocks base method.
-func (m *MocktrainingUpdate) Handle(ctx context.Context, userID int64, in dto.Input) error {
+func (m *MocktrainingUpdate) Handle(ctx context.Context, u *model.User, in dto.Input) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Handle", ctx, userID, in)
+	ret := m.ctrl.Call(m, "Handle", ctx, u, in)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Handle indicates an expected call of Handle.
-func (mr *MocktrainingUpdateMockRecorder) Handle(ctx, userID, in any) *gomock.Call {
+func (mr *MocktrainingUpdateMockRecorder) Handle(ctx, u, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MocktrainingUpdate)(nil).Handle), ctx, userID, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MocktrainingUpdate)(nil).Handle), ctx, u, in)
 }
 
 // MocktrainingDelete is a mock of trainingDelete interface.
@@ -606,6 +606,20 @@ func (m *MocktrainingDraft) EXPECT() *MocktrainingDraftMockRecorder {
 	return m.recorder
 }
 
+// DeleteDraft mocks base method.
+func (m *MocktrainingDraft) DeleteDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteDraft indicates an expected call of DeleteDraft.
+func (mr *MocktrainingDraftMockRecorder) DeleteDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteDraft", reflect.TypeOf((*MocktrainingDraft)(nil).DeleteDraft), ctx, userID)
+}
+
 // GetDraftByUserID mocks base method.
 func (m *MocktrainingDraft) GetDraftByUserID(ctx context.Context, userID int64) (*model.TrainingDraft, error) {
 	m.ctrl.T.Helper()
@@ -643,6 +657,20 @@ func NewMocktrainingEditDraft(ctrl *gomock.Controller) *MocktrainingEditDraft {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MocktrainingEditDraft) EXPECT() *MocktrainingEditDraftMockRecorder {
 	return m.recorder
+}
+
+// DeleteEditDraft mocks base method.
+func (m *MocktrainingEditDraft) DeleteEditDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteEditDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteEditDraft indicates an expected call of DeleteEditDraft.
+func (mr *MocktrainingEditDraftMockRecorder) DeleteEditDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteEditDraft", reflect.TypeOf((*MocktrainingEditDraft)(nil).DeleteEditDraft), ctx, userID)
 }
 
 // GetEditDraftByUserID mocks base method.
@@ -684,6 +712,20 @@ func (m *MockscheduleDraft) EXPECT() *MockscheduleDraftMockRecorder {
 	return m.recorder
 }
 
+// DeleteDraft mocks base method.
+func (m *MockscheduleDraft) DeleteDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteDraft indicates an expected call of DeleteDraft.
+func (mr *MockscheduleDraftMockRecorder) DeleteDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteDraft", reflect.TypeOf((*MockscheduleDraft)(nil).DeleteDraft), ctx, userID)
+}
+
 // GetDraftByUserID mocks base method.
 func (m *MockscheduleDraft) GetDraftByUserID(ctx context.Context, userID int64) (*model.ScheduleDraft, error) {
 	m.ctrl.T.Helper()
@@ -723,6 +765,20 @@ func (m *MockscheduleEditDraft) EXPECT() *MockscheduleEditDraftMockRecorder {
 	return m.recorder
 }
 
+// DeleteEditDraft mocks base method.
+func (m *MockscheduleEditDraft) DeleteEditDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteEditDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteEditDraft indicates an expected call of DeleteEditDraft.
+func (mr *MockscheduleEditDraftMockRecorder) DeleteEditDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteEditDraft", reflect.TypeOf((*MockscheduleEditDraft)(nil).DeleteEditDraft), ctx, userID)
+}
+
 // GetEditDraftByUserID mocks base method.
 func (m *MockscheduleEditDraft) GetEditDraftByUserID(ctx context.Context, userID int64) (*model.ScheduleEditDraft, error) {
 	m.ctrl.T.Helper()
@@ -760,6 +816,20 @@ func NewMockprofileEditDraft(ctrl *gomock.Controller) *MockprofileEditDraft {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockprofileEditDraft) EXPECT() *MockprofileEditDraftMockRecorder {
 	return m.recorder
+}
+
+// DeleteEditDraft mocks base method.
+func (m *MockprofileEditDraft) DeleteEditDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteEditDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteEditDraft indicates an expected call of DeleteEditDraft.
+func (mr *MockprofileEditDraftMockRecorder) DeleteEditDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteEditDraft", reflect.TypeOf((*MockprofileEditDraft)(nil).DeleteEditDraft), ctx, userID)
 }
 
 // GetEditDraftByUserID mocks base method.
@@ -1057,6 +1127,20 @@ func (m *MockcompetitionDraft) EXPECT() *MockcompetitionDraftMockRecorder {
 	return m.recorder
 }
 
+// DeleteDraft mocks base method.
+func (m *MockcompetitionDraft) DeleteDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteDraft indicates an expected call of DeleteDraft.
+func (mr *MockcompetitionDraftMockRecorder) DeleteDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteDraft", reflect.TypeOf((*MockcompetitionDraft)(nil).DeleteDraft), ctx, userID)
+}
+
 // GetDraftByUserID mocks base method.
 func (m *MockcompetitionDraft) GetDraftByUserID(ctx context.Context, userID int64) (*model.UserCompetitionDraft, error) {
 	m.ctrl.T.Helper()
@@ -1094,6 +1178,20 @@ func NewMockcompetitionEditDraft(ctrl *gomock.Controller) *MockcompetitionEditDr
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockcompetitionEditDraft) EXPECT() *MockcompetitionEditDraftMockRecorder {
 	return m.recorder
+}
+
+// DeleteEditDraft mocks base method.
+func (m *MockcompetitionEditDraft) DeleteEditDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteEditDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteEditDraft indicates an expected call of DeleteEditDraft.
+func (mr *MockcompetitionEditDraftMockRecorder) DeleteEditDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteEditDraft", reflect.TypeOf((*MockcompetitionEditDraft)(nil).DeleteEditDraft), ctx, userID)
 }
 
 // GetEditDraftByUserID mocks base method.
@@ -1223,6 +1321,20 @@ func NewMockcompetitionMergeDraft(ctrl *gomock.Controller) *MockcompetitionMerge
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockcompetitionMergeDraft) EXPECT() *MockcompetitionMergeDraftMockRecorder {
 	return m.recorder
+}
+
+// DeleteMergeDraft mocks base method.
+func (m *MockcompetitionMergeDraft) DeleteMergeDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteMergeDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteMergeDraft indicates an expected call of DeleteMergeDraft.
+func (mr *MockcompetitionMergeDraftMockRecorder) DeleteMergeDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMergeDraft", reflect.TypeOf((*MockcompetitionMergeDraft)(nil).DeleteMergeDraft), ctx, userID)
 }
 
 // GetMergeDraftByUserID mocks base method.
@@ -1390,6 +1502,20 @@ func NewMockcatalogCityDraft(ctrl *gomock.Controller) *MockcatalogCityDraft {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockcatalogCityDraft) EXPECT() *MockcatalogCityDraftMockRecorder {
 	return m.recorder
+}
+
+// DeleteCityDraft mocks base method.
+func (m *MockcatalogCityDraft) DeleteCityDraft(ctx context.Context, userID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteCityDraft", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteCityDraft indicates an expected call of DeleteCityDraft.
+func (mr *MockcatalogCityDraftMockRecorder) DeleteCityDraft(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteCityDraft", reflect.TypeOf((*MockcatalogCityDraft)(nil).DeleteCityDraft), ctx, userID)
 }
 
 // GetCityDraftByUserID mocks base method.

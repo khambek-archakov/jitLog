@@ -58,7 +58,7 @@ func TestDomain(t *testing.T) {
 
 		err := run(t, u, in, func(m mocks) {
 			m.create.EXPECT().
-				Begin(gomock.Any(), userID, in).
+				Begin(gomock.Any(), u, in).
 				Return(nil)
 		})
 
@@ -100,7 +100,7 @@ func TestDomain(t *testing.T) {
 
 		err := run(t, u, in, func(m mocks) {
 			m.update.EXPECT().
-				Handle(gomock.Any(), userID, in).
+				Handle(gomock.Any(), u, in).
 				Return(nil)
 		})
 

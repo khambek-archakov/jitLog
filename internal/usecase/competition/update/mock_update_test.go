@@ -181,16 +181,16 @@ func (mr *MockcompetitionRepoMockRecorder) SetEditDraft(ctx, userID, userCompeti
 }
 
 // UpdateUserCompetition mocks base method.
-func (m *MockcompetitionRepo) UpdateUserCompetition(ctx context.Context, id int64, title string, date time.Time, endDate *time.Time, city, url, result *string) (*model.UserCompetition, error) {
+func (m *MockcompetitionRepo) UpdateUserCompetition(ctx context.Context, id, userID int64, title string, date time.Time, endDate *time.Time, city, url, result *string) (*model.UserCompetition, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateUserCompetition", ctx, id, title, date, endDate, city, url, result)
+	ret := m.ctrl.Call(m, "UpdateUserCompetition", ctx, id, userID, title, date, endDate, city, url, result)
 	ret0, _ := ret[0].(*model.UserCompetition)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // UpdateUserCompetition indicates an expected call of UpdateUserCompetition.
-func (mr *MockcompetitionRepoMockRecorder) UpdateUserCompetition(ctx, id, title, date, endDate, city, url, result any) *gomock.Call {
+func (mr *MockcompetitionRepoMockRecorder) UpdateUserCompetition(ctx, id, userID, title, date, endDate, city, url, result any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserCompetition", reflect.TypeOf((*MockcompetitionRepo)(nil).UpdateUserCompetition), ctx, id, title, date, endDate, city, url, result)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserCompetition", reflect.TypeOf((*MockcompetitionRepo)(nil).UpdateUserCompetition), ctx, id, userID, title, date, endDate, city, url, result)
 }

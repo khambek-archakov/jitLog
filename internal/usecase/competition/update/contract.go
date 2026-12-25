@@ -20,7 +20,7 @@ type sender interface {
 type competitionRepo interface {
 	GetUserCompetition(ctx context.Context, id int64) (*model.UserCompetition, error)
 	UpdateUserCompetition(
-		ctx context.Context, id int64, title string, date time.Time, endDate *time.Time, city, url, result *string,
+		ctx context.Context, id, userID int64, title string, date time.Time, endDate *time.Time, city, url, result *string,
 	) (*model.UserCompetition, error)
 	SetEditDraft(ctx context.Context, userID, userCompetitionID int64, field model.UserCompetitionEditField) error
 	DeleteEditDraft(ctx context.Context, userID int64) error

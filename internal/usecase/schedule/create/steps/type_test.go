@@ -71,20 +71,16 @@ func TestTypeStep_Handle(t *testing.T) {
 		},
 
 		{
-			name: "picking Gi creates the slot, deletes the draft and shows confirmation",
+			name: "picking Gi creates the slot and shows confirmation",
 			d:    draft(),
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "schedule:draft:type:gi"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
 				repo.EXPECT().
-					CreateSlot(gomock.Any(), userID, day, minutes, model.TrainingTypeGi).
+					CreateSlotFromDraft(gomock.Any(), userID, day, minutes, model.TrainingTypeGi).
 					Return(&model.ScheduleSlot{
 						ID: 5, UserID: userID, DayOfWeek: day, TimeMinutes: minutes, TrainingType: model.TrainingTypeGi,
 						DurationMinutes: 90,
 					}, nil)
-
-				repo.EXPECT().
-					DeleteDraft(gomock.Any(), userID).
-					Return(nil)
 
 				sender.EXPECT().
 					AnswerCallback(gomock.Any(), "cb-1").
@@ -105,14 +101,10 @@ func TestTypeStep_Handle(t *testing.T) {
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "schedule:draft:type:no_gi"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
 				repo.EXPECT().
-					CreateSlot(gomock.Any(), userID, day, minutes, model.TrainingTypeNoGi).
+					CreateSlotFromDraft(gomock.Any(), userID, day, minutes, model.TrainingTypeNoGi).
 					Return(&model.ScheduleSlot{
 						ID: 5, UserID: userID, DayOfWeek: day, TimeMinutes: minutes, TrainingType: model.TrainingTypeNoGi,
 					}, nil)
-
-				repo.EXPECT().
-					DeleteDraft(gomock.Any(), userID).
-					Return(nil)
 
 				sender.EXPECT().
 					AnswerCallback(gomock.Any(), "cb-1").
@@ -133,14 +125,10 @@ func TestTypeStep_Handle(t *testing.T) {
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "schedule:draft:type:open_mat"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
 				repo.EXPECT().
-					CreateSlot(gomock.Any(), userID, day, minutes, model.TrainingTypeOpenMat).
+					CreateSlotFromDraft(gomock.Any(), userID, day, minutes, model.TrainingTypeOpenMat).
 					Return(&model.ScheduleSlot{
 						ID: 5, UserID: userID, DayOfWeek: day, TimeMinutes: minutes, TrainingType: model.TrainingTypeOpenMat,
 					}, nil)
-
-				repo.EXPECT().
-					DeleteDraft(gomock.Any(), userID).
-					Return(nil)
 
 				sender.EXPECT().
 					AnswerCallback(gomock.Any(), "cb-1").
@@ -205,7 +193,7 @@ func TestTypeStep_Handle(t *testing.T) {
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "schedule:draft:type:gi"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
 				repo.EXPECT().
-					CreateSlot(gomock.Any(), userID, day, minutes, model.TrainingTypeGi).
+					CreateSlotFromDraft(gomock.Any(), userID, day, minutes, model.TrainingTypeGi).
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t *testing.T, err error) {
@@ -214,22 +202,16 @@ func TestTypeStep_Handle(t *testing.T) {
 		},
 
 		{
-			name: "failed to delete draft after creating slot",
+			name: "a text message gets the question again",
 			d:    draft(),
-			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "schedule:draft:type:gi"},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "gi"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
-				repo.EXPECT().
-					CreateSlot(gomock.Any(), userID, day, minutes, model.TrainingTypeGi).
-					Return(&model.ScheduleSlot{
-						ID: 5, UserID: userID, DayOfWeek: day, TimeMinutes: minutes, TrainingType: model.TrainingTypeGi,
-					}, nil)
-
-				repo.EXPECT().
-					DeleteDraft(gomock.Any(), userID).
-					Return(errors.New("fail"))
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, "Какой тип тренировки?", gomock.Any()).
+					Return(nil)
 			},
 			expected: func(t *testing.T, err error) {
-				assert.Error(t, err)
+				assert.NoError(t, err)
 			},
 		},
 	}

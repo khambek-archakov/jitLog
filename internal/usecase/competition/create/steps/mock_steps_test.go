@@ -137,33 +137,19 @@ func (m *MockdraftRepo) EXPECT() *MockdraftRepoMockRecorder {
 	return m.recorder
 }
 
-// CreateUserCompetition mocks base method.
-func (m *MockdraftRepo) CreateUserCompetition(ctx context.Context, userID int64, title string, date time.Time) (*model.UserCompetition, error) {
+// CreateUserCompetitionFromDraft mocks base method.
+func (m *MockdraftRepo) CreateUserCompetitionFromDraft(ctx context.Context, userID int64, title string, date time.Time) (*model.UserCompetition, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateUserCompetition", ctx, userID, title, date)
+	ret := m.ctrl.Call(m, "CreateUserCompetitionFromDraft", ctx, userID, title, date)
 	ret0, _ := ret[0].(*model.UserCompetition)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CreateUserCompetition indicates an expected call of CreateUserCompetition.
-func (mr *MockdraftRepoMockRecorder) CreateUserCompetition(ctx, userID, title, date any) *gomock.Call {
+// CreateUserCompetitionFromDraft indicates an expected call of CreateUserCompetitionFromDraft.
+func (mr *MockdraftRepoMockRecorder) CreateUserCompetitionFromDraft(ctx, userID, title, date any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUserCompetition", reflect.TypeOf((*MockdraftRepo)(nil).CreateUserCompetition), ctx, userID, title, date)
-}
-
-// DeleteDraft mocks base method.
-func (m *MockdraftRepo) DeleteDraft(ctx context.Context, userID int64) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteDraft", ctx, userID)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// DeleteDraft indicates an expected call of DeleteDraft.
-func (mr *MockdraftRepoMockRecorder) DeleteDraft(ctx, userID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteDraft", reflect.TypeOf((*MockdraftRepo)(nil).DeleteDraft), ctx, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUserCompetitionFromDraft", reflect.TypeOf((*MockdraftRepo)(nil).CreateUserCompetitionFromDraft), ctx, userID, title, date)
 }
 
 // UpdateDraft mocks base method.

@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/repository/tx"
 )
+
+// pgUniqueViolation mirrors internal/repository/user's own private
+// constant — Postgres's standard SQLSTATE code for a unique violation.
+const pgUniqueViolation = "23505"
 
 type Repository struct {
 	db *pgxpool.Pool
@@ -74,12 +80,37 @@ func (r *Repository) UpdateDraft(ctx context.Context, d *model.UserCompetitionDr
 func (r *Repository) DeleteDraft(ctx context.Context, userID int64) error {
 	const query = `delete from user_competition_draft where user_id = $1`
 
-	_, err := r.db.Exec(ctx, query, userID)
+	_, err := tx.QuerierFromContext(ctx, r.db).Exec(ctx, query, userID)
 	if err != nil {
 		return fmt.Errorf("delete user competition draft: %w", err)
 	}
 
 	return nil
+}
+
+// CreateUserCompetitionFromDraft is the create wizard's last step: it
+// inserts the record and drops the user's draft in one transaction — see
+// training.CreateTrainingFromDraft for why.
+func (r *Repository) CreateUserCompetitionFromDraft(
+	ctx context.Context, userID int64, title string, date time.Time,
+) (*model.UserCompetition, error) {
+	var c *model.UserCompetition
+
+	err := tx.WithTx(ctx, r.db, func(ctx context.Context) error {
+		var err error
+
+		c, err = r.CreateUserCompetition(ctx, userID, title, date)
+		if err != nil {
+			return err
+		}
+
+		return r.DeleteDraft(ctx, userID)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return c, nil
 }
 
 func (r *Repository) CreateUserCompetition(
@@ -91,7 +122,7 @@ func (r *Repository) CreateUserCompetition(
 		returning id, user_id, competition_id, title, date, end_date, city, url, result, created_at, updated_at
 	`
 
-	c, err := scanUserCompetition(r.db.QueryRow(ctx, query, userID, title, date))
+	c, err := scanUserCompetition(tx.QuerierFromContext(ctx, r.db).QueryRow(ctx, query, userID, title, date))
 	if err != nil {
 		return nil, fmt.Errorf("create user competition: %w", err)
 	}
@@ -199,9 +230,11 @@ func (r *Repository) listUserCompetitions(
 	return scanUserCompetitions(rows)
 }
 
+// UpdateUserCompetition only ever touches userID's own record — anyone
+// else's id is model.ErrNotFound.
 func (r *Repository) UpdateUserCompetition(
 	ctx context.Context,
-	id int64,
+	id, userID int64,
 	title string,
 	date time.Time,
 	endDate *time.Time,
@@ -209,12 +242,12 @@ func (r *Repository) UpdateUserCompetition(
 ) (*model.UserCompetition, error) {
 	const query = `
 		update user_competition
-		set title = $2, date = $3, end_date = $4, city = $5, url = $6, result = $7, updated_at = now()
-		where id = $1
+		set title = $3, date = $4, end_date = $5, city = $6, url = $7, result = $8, updated_at = now()
+		where id = $1 and user_id = $2
 		returning id, user_id, competition_id, title, date, end_date, city, url, result, created_at, updated_at
 	`
 
-	c, err := scanUserCompetition(r.db.QueryRow(ctx, query, id, title, date, endDate, city, url, result))
+	c, err := scanUserCompetition(r.db.QueryRow(ctx, query, id, userID, title, date, endDate, city, url, result))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, model.ErrNotFound
 	}
@@ -225,10 +258,10 @@ func (r *Repository) UpdateUserCompetition(
 	return c, nil
 }
 
-func (r *Repository) DeleteUserCompetition(ctx context.Context, id int64) error {
-	const query = `delete from user_competition where id = $1`
+func (r *Repository) DeleteUserCompetition(ctx context.Context, id, userID int64) error {
+	const query = `delete from user_competition where id = $1 and user_id = $2`
 
-	_, err := r.db.Exec(ctx, query, id)
+	_, err := r.db.Exec(ctx, query, id, userID)
 	if err != nil {
 		return fmt.Errorf("delete user competition: %w", err)
 	}
@@ -420,28 +453,92 @@ func (r *Repository) FindCandidates(ctx context.Context, date time.Time, city st
 	return scanCompetitions(rows)
 }
 
+// likeEscaper makes a search term match literally inside a LIKE pattern.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 // SearchCompetitionsByTitle is the admin's own duplicate-picker — a plain
 // substring search, since by the time "🔗 Это дубль" is tapped the
 // automatic FindCandidates search (same date/city heuristic) has already
-// missed whatever the admin is about to find manually.
+// missed whatever the admin is about to find manually. Rejected entries
+// are left out: merging into one would hide the submission from everyone.
 func (r *Repository) SearchCompetitionsByTitle(
 	ctx context.Context, term string, excludeID int64, limit int,
 ) ([]*model.Competition, error) {
 	const query = `
 		select id, title, date, end_date, city, status, created_by, created_at
 		from competition
-		where id != $1 and title ilike '%' || $2 || '%'
+		where id != $1 and status != $2 and title ilike '%' || $3 || '%'
 		order by date desc, id desc
-		limit $3
+		limit $4
 	`
 
-	rows, err := r.db.Query(ctx, query, excludeID, term, limit)
+	rows, err := r.db.Query(
+		ctx, query, excludeID, competitionStatusToDB(model.CompetitionStatusRejected), likeEscaper.Replace(term), limit,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("search competitions by title: %w", err)
 	}
 	defer rows.Close()
 
 	return scanCompetitions(rows)
+}
+
+// SubmitCompetition turns a personal record into a pending catalog entry:
+// creates the entry, records the record's URL as its primary source and
+// links the two, in one transaction — a half-done submission would leave
+// the admin with an entry that has no link and no owner to notify.
+func (r *Repository) SubmitCompetition(
+	ctx context.Context, c *model.UserCompetition, createdBy int64,
+) (*model.Competition, error) {
+	if c.URL == nil {
+		return nil, fmt.Errorf("user competition %d has no url", c.ID)
+	}
+
+	var created *model.Competition
+
+	err := tx.WithTx(ctx, r.db, func(ctx context.Context) error {
+		var err error
+
+		created, err = r.CreateCompetition(ctx, c.Title, c.Date, c.EndDate, c.City, createdBy)
+		if err != nil {
+			return err
+		}
+
+		if err := r.AddCompetitionSource(ctx, created.ID, *c.URL, true); err != nil {
+			return err
+		}
+
+		return r.LinkUserCompetition(ctx, c.ID, created.ID)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return created, nil
+}
+
+// AttachUserCompetition links a personal record to an existing catalog
+// entry and records its URL as one more (non-primary) source of that
+// entry, in one transaction. A URL that is already some entry's source
+// stays where it is.
+func (r *Repository) AttachUserCompetition(
+	ctx context.Context, userCompetitionID, competitionID int64, url string,
+) error {
+	return tx.WithTx(ctx, r.db, func(ctx context.Context) error {
+		_, err := tx.QuerierFromContext(ctx, r.db).Exec(
+			ctx, `
+				insert into competition_source (competition_id, url, is_primary)
+				values ($1, $2, false)
+				on conflict (url) do nothing
+			`,
+			competitionID, url,
+		)
+		if err != nil {
+			return fmt.Errorf("add competition source: %w", err)
+		}
+
+		return r.LinkUserCompetition(ctx, userCompetitionID, competitionID)
+	})
 }
 
 func (r *Repository) CreateCompetition(
@@ -454,7 +551,9 @@ func (r *Repository) CreateCompetition(
 	`
 
 	c, err := scanCompetition(
-		r.db.QueryRow(ctx, query, title, date, endDate, city, competitionStatusToDB(model.CompetitionStatusPending), createdBy),
+		tx.QuerierFromContext(ctx, r.db).QueryRow(
+			ctx, query, title, date, endDate, city, competitionStatusToDB(model.CompetitionStatusPending), createdBy,
+		),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create competition: %w", err)
@@ -509,8 +608,10 @@ func (r *Repository) ListPendingUnauthored(ctx context.Context) ([]*model.Compet
 
 // CreateImportDiff upserts a pending "the source proposes a different
 // date/city" note for an already-imported competition — a second import
-// run detecting the same drift before the admin acts on the first one just
-// replaces it with the latest proposal rather than erroring.
+// run detecting a drift before the admin acts on the first one just
+// replaces it with the latest proposal rather than erroring. It always
+// ends up undecided: the caller doesn't propose again what the admin has
+// already turned down (see DismissImportDiff).
 func (r *Repository) CreateImportDiff(
 	ctx context.Context, competitionID int64, proposedDate time.Time, proposedEndDate *time.Time, proposedCity *string,
 ) error {
@@ -521,6 +622,7 @@ func (r *Repository) CreateImportDiff(
 			proposed_date = excluded.proposed_date,
 			proposed_end_date = excluded.proposed_end_date,
 			proposed_city = excluded.proposed_city,
+			dismissed_at = null,
 			created_at = now()
 	`
 
@@ -534,7 +636,7 @@ func (r *Repository) CreateImportDiff(
 
 func (r *Repository) GetImportDiff(ctx context.Context, competitionID int64) (*model.CompetitionImportDiff, error) {
 	const query = `
-		select competition_id, proposed_date, proposed_end_date, proposed_city, created_at
+		select competition_id, proposed_date, proposed_end_date, proposed_city, dismissed_at, created_at
 		from competition_import_diff
 		where competition_id = $1
 	`
@@ -542,7 +644,7 @@ func (r *Repository) GetImportDiff(ctx context.Context, competitionID int64) (*m
 	var d model.CompetitionImportDiff
 
 	err := r.db.QueryRow(ctx, query, competitionID).
-		Scan(&d.CompetitionID, &d.ProposedDate, &d.ProposedEndDate, &d.ProposedCity, &d.CreatedAt)
+		Scan(&d.CompetitionID, &d.ProposedDate, &d.ProposedEndDate, &d.ProposedCity, &d.DismissedAt, &d.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, model.ErrNotFound
 	}
@@ -553,12 +655,15 @@ func (r *Repository) GetImportDiff(ctx context.Context, competitionID int64) (*m
 	return &d, nil
 }
 
-func (r *Repository) DeleteImportDiff(ctx context.Context, competitionID int64) error {
-	const query = `delete from competition_import_diff where competition_id = $1`
+// DismissImportDiff is "➡️ Оставить" on a pending competition_import_diff.
+// The row stays, marked, so the next import runs recognize the same
+// proposal and stay quiet about it.
+func (r *Repository) DismissImportDiff(ctx context.Context, competitionID int64) error {
+	const query = `update competition_import_diff set dismissed_at = now() where competition_id = $1`
 
 	_, err := r.db.Exec(ctx, query, competitionID)
 	if err != nil {
-		return fmt.Errorf("delete competition import diff: %w", err)
+		return fmt.Errorf("dismiss competition import diff: %w", err)
 	}
 
 	return nil
@@ -567,8 +672,8 @@ func (r *Repository) DeleteImportDiff(ctx context.Context, competitionID int64) 
 // ApplyImportDiff is "✏️ Обновить" on a pending competition_import_diff —
 // it copies the proposed date/end_date/city onto the competition itself
 // and removes the diff row, in one transaction, guarded by the diff row
-// actually still existing (a second tap, or a tap after "➡️ Оставить"
-// already deleted it, is a silent no-op rather than an error).
+// still being undecided (a second tap, or a tap after "➡️ Оставить", is a
+// silent no-op rather than an error).
 func (r *Repository) ApplyImportDiff(ctx context.Context, competitionID int64) (bool, error) {
 	var applied bool
 
@@ -579,7 +684,7 @@ func (r *Repository) ApplyImportDiff(ctx context.Context, competitionID int64) (
 			ctx,
 			`update competition set date = d.proposed_date, end_date = d.proposed_end_date, city = d.proposed_city
 			 from competition_import_diff d
-			 where competition.id = $1 and d.competition_id = competition.id`,
+			 where competition.id = $1 and d.competition_id = competition.id and d.dismissed_at is null`,
 			competitionID,
 		)
 		if err != nil {
@@ -606,14 +711,21 @@ func (r *Repository) ApplyImportDiff(ctx context.Context, competitionID int64) (
 	return applied, nil
 }
 
+// AddCompetitionSource records url as a source of a competition.
+// model.ErrDuplicateSource means some competition already has it.
 func (r *Repository) AddCompetitionSource(ctx context.Context, competitionID int64, url string, isPrimary bool) error {
 	const query = `
 		insert into competition_source (competition_id, url, is_primary)
 		values ($1, $2, $3)
 	`
 
-	_, err := r.db.Exec(ctx, query, competitionID, url, isPrimary)
+	_, err := tx.QuerierFromContext(ctx, r.db).Exec(ctx, query, competitionID, url, isPrimary)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
+			return model.ErrDuplicateSource
+		}
+
 		return fmt.Errorf("add competition source: %w", err)
 	}
 
@@ -626,7 +738,7 @@ func (r *Repository) AddCompetitionSource(ctx context.Context, competitionID int
 func (r *Repository) LinkUserCompetition(ctx context.Context, userCompetitionID, competitionID int64) error {
 	const query = `update user_competition set competition_id = $2, updated_at = now() where id = $1`
 
-	_, err := r.db.Exec(ctx, query, userCompetitionID, competitionID)
+	_, err := tx.QuerierFromContext(ctx, r.db).Exec(ctx, query, userCompetitionID, competitionID)
 	if err != nil {
 		return fmt.Errorf("link user competition: %w", err)
 	}
@@ -687,10 +799,11 @@ func (r *Repository) SetCompetitionStatus(ctx context.Context, id int64, status 
 // pointing at the pending entry gets repointed and demoted to non-primary
 // (the existing entry already has its own primary source — the partial
 // unique index would reject a second one), every user_competition row
-// gets repointed the same way, and the now-empty pending row is deleted —
-// guarded by status = pending so a second tap after it's already been
-// merged (or approved/rejected from elsewhere) is a silent no-op. All
-// three statements run in one transaction: a crash between them must never
+// gets repointed the same way, and the now-empty pending row is deleted.
+// The pending row is locked and its status checked before anything is
+// touched, so a tap after it's already been merged (or approved/rejected
+// from elsewhere) really is a silent no-op. All of it runs in one
+// transaction: a crash halfway must never
 // leave a competition_source or user_competition row pointing at a
 // competition that no longer exists.
 func (r *Repository) MergeCompetition(ctx context.Context, pendingID, existingID int64) (bool, error) {
@@ -699,7 +812,20 @@ func (r *Repository) MergeCompetition(ctx context.Context, pendingID, existingID
 	err := tx.WithTx(ctx, r.db, func(ctx context.Context) error {
 		q := tx.QuerierFromContext(ctx, r.db)
 
-		_, err := q.Exec(
+		var id int64
+
+		err := q.QueryRow(
+			ctx, `select id from competition where id = $1 and status = $2 for update`,
+			pendingID, competitionStatusToDB(model.CompetitionStatusPending),
+		).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock pending competition: %w", err)
+		}
+
+		_, err = q.Exec(
 			ctx, `update competition_source set competition_id = $2, is_primary = false where competition_id = $1`,
 			pendingID, existingID,
 		)
@@ -715,15 +841,11 @@ func (r *Repository) MergeCompetition(ctx context.Context, pendingID, existingID
 			return fmt.Errorf("repoint user competitions: %w", err)
 		}
 
-		tag, err := q.Exec(
-			ctx, `delete from competition where id = $1 and status = $2`,
-			pendingID, competitionStatusToDB(model.CompetitionStatusPending),
-		)
-		if err != nil {
+		if _, err := q.Exec(ctx, `delete from competition where id = $1`, pendingID); err != nil {
 			return fmt.Errorf("delete pending competition: %w", err)
 		}
 
-		merged = tag.RowsAffected() > 0
+		merged = true
 
 		return nil
 	})

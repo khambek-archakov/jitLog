@@ -23,10 +23,28 @@ func TestWinbackTrigger(t *testing.T) {
 		in := dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "winback:hi"}
 
 		err := run(t, u, in, func(m mocks) {
-			noActiveDrafts(m, userID)
-
 			m.winback.EXPECT().
 				Handle(gomock.Any(), u, in).
+				Return(nil)
+		})
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("before onboarding is finished the pending question is asked again", func(t *testing.T) {
+		t.Parallel()
+
+		newcomer := &model.User{ID: userID, OnboardingStep: model.OnboardingStepAwaitingAge}
+		in := dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "winback:hi"}
+
+		err := run(t, newcomer, in, func(m mocks) {
+			handled := m.winback.EXPECT().
+				Handle(gomock.Any(), newcomer, in).
+				Return(nil)
+
+			m.onboarding.EXPECT().
+				Handle(gomock.Any(), newcomer, dto.Input{ChatID: chatID, IsStartCmd: true, HasMessage: true, Text: "/start"}).
+				After(handled).
 				Return(nil)
 		})
 

@@ -103,6 +103,8 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *Mockrepo) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
 				repo.EXPECT().FindSourceByURL(gomock.Any(), url).Return(&model.CompetitionSource{CompetitionID: 50, URL: url}, nil)
+				repo.EXPECT().GetCompetition(gomock.Any(), int64(50)).
+					Return(&model.Competition{ID: 50, Status: model.CompetitionStatusPublished}, nil)
 				repo.EXPECT().LinkUserCompetition(gomock.Any(), int64(7), int64(50)).Return(nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
@@ -119,10 +121,8 @@ func TestUseCase_Handle(t *testing.T) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
 				repo.EXPECT().FindSourceByURL(gomock.Any(), url).Return(nil, model.ErrNotFound)
 
-				repo.EXPECT().CreateCompetition(gomock.Any(), "Moscow Open", date, (*time.Time)(nil), (*string)(nil), userID).
+				repo.EXPECT().SubmitCompetition(gomock.Any(), withURL(), userID).
 					Return(&model.Competition{ID: 55, Title: "Moscow Open", Date: date}, nil)
-				repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(55), url, true).Return(nil)
-				repo.EXPECT().LinkUserCompetition(gomock.Any(), int64(7), int64(55)).Return(nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
@@ -188,8 +188,9 @@ func TestUseCase_Handle(t *testing.T) {
 			},
 			prepare: func(sender *Mocksender, repo *Mockrepo) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
-				repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(60), url, false).Return(nil)
-				repo.EXPECT().LinkUserCompetition(gomock.Any(), int64(7), int64(60)).Return(nil)
+				repo.EXPECT().GetCompetition(gomock.Any(), int64(60)).
+					Return(&model.Competition{ID: 60, Status: model.CompetitionStatusPublished}, nil)
+				repo.EXPECT().AttachUserCompetition(gomock.Any(), int64(7), int64(60), url).Return(nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
 			},
@@ -203,13 +204,83 @@ func TestUseCase_Handle(t *testing.T) {
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:submit:7:new"},
 			prepare: func(sender *Mocksender, repo *Mockrepo) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
-				repo.EXPECT().CreateCompetition(gomock.Any(), "Moscow Open", date, (*time.Time)(nil), (*string)(nil), userID).
+				repo.EXPECT().SubmitCompetition(gomock.Any(), withURL(), userID).
 					Return(&model.Competition{ID: 55, Title: "Moscow Open", Date: date}, nil)
-				repo.EXPECT().AddCompetitionSource(gomock.Any(), int64(55), url, true).Return(nil)
-				repo.EXPECT().LinkUserCompetition(gomock.Any(), int64(7), int64(55)).Return(nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
 				sender.EXPECT().SendWithKeyboard(gomock.Any(), adminChatID, gomock.Any(), gomock.Any()).Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a second tap on an already submitted record submits nothing",
+			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:submit:7:new"},
+			prepare: func(sender *Mocksender, repo *Mockrepo) {
+				linkedTo := int64(55)
+				c := withURL()
+				c.CompetitionID = &linkedTo
+
+				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(c, nil)
+				sender.EXPECT().
+					AnswerCallbackWithText(gomock.Any(), "cb-1", "Это соревнование уже отправлено в каталог.").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a url the admin rejected is reported, nothing linked, admin not bothered",
+			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:submit:7"},
+			prepare: func(sender *Mocksender, repo *Mockrepo) {
+				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
+				repo.EXPECT().FindSourceByURL(gomock.Any(), url).Return(&model.CompetitionSource{CompetitionID: 50, URL: url}, nil)
+				repo.EXPECT().GetCompetition(gomock.Any(), int64(50)).
+					Return(&model.Competition{ID: 50, Status: model.CompetitionStatusRejected}, nil)
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+				sender.EXPECT().
+					Send(gomock.Any(), chatID, "Это соревнование уже проверяли и в каталог не взяли. В твоём списке оно остаётся.").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a candidate rejected since the list was shown isn't attached",
+			in: dto.Input{
+				ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:submit:7:attach:60",
+			},
+			prepare: func(sender *Mocksender, repo *Mockrepo) {
+				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
+				repo.EXPECT().GetCompetition(gomock.Any(), int64(60)).
+					Return(&model.Competition{ID: 60, Status: model.CompetitionStatusRejected}, nil)
+				sender.EXPECT().
+					AnswerCallbackWithText(gomock.Any(), "cb-1", "Этого соревнования больше нет в каталоге.").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "the same url submitted by someone else meanwhile links to their entry",
+			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "competition:submit:7:new"},
+			prepare: func(sender *Mocksender, repo *Mockrepo) {
+				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(withURL(), nil)
+				repo.EXPECT().SubmitCompetition(gomock.Any(), withURL(), userID).Return(nil, model.ErrDuplicateSource)
+				repo.EXPECT().FindSourceByURL(gomock.Any(), url).Return(&model.CompetitionSource{CompetitionID: 50, URL: url}, nil)
+				repo.EXPECT().GetCompetition(gomock.Any(), int64(50)).
+					Return(&model.Competition{ID: 50, Status: model.CompetitionStatusPending}, nil)
+				repo.EXPECT().LinkUserCompetition(gomock.Any(), int64(7), int64(50)).Return(nil)
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)

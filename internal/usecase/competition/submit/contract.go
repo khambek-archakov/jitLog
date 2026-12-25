@@ -21,9 +21,13 @@ type repo interface {
 	GetUserCompetition(ctx context.Context, id int64) (*model.UserCompetition, error)
 	FindSourceByURL(ctx context.Context, url string) (*model.CompetitionSource, error)
 	FindCandidates(ctx context.Context, date time.Time, city string) ([]*model.Competition, error)
-	CreateCompetition(
-		ctx context.Context, title string, date time.Time, endDate *time.Time, city *string, createdBy int64,
-	) (*model.Competition, error)
-	AddCompetitionSource(ctx context.Context, competitionID int64, url string, isPrimary bool) error
+	GetCompetition(ctx context.Context, id int64) (*model.Competition, error)
+	// SubmitCompetition creates a pending catalog entry out of c, records
+	// c's URL as its primary source and links c to it — all or nothing.
+	// model.ErrDuplicateSource means the URL already belongs to an entry.
+	SubmitCompetition(ctx context.Context, c *model.UserCompetition, createdBy int64) (*model.Competition, error)
+	// AttachUserCompetition links a personal record to an existing entry
+	// and records its URL as one more source of it — all or nothing.
+	AttachUserCompetition(ctx context.Context, userCompetitionID, competitionID int64, url string) error
 	LinkUserCompetition(ctx context.Context, userCompetitionID, competitionID int64) error
 }

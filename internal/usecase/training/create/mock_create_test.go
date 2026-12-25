@@ -167,19 +167,19 @@ func (mr *MockdraftRepoMockRecorder) CreateDraft(ctx, userID any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateDraft", reflect.TypeOf((*MockdraftRepo)(nil).CreateDraft), ctx, userID)
 }
 
-// CreateTraining mocks base method.
-func (m *MockdraftRepo) CreateTraining(ctx context.Context, userID int64, date time.Time, trainingType model.TrainingType, durationMinutes int32, notes *string) (*model.Training, error) {
+// CreateTrainingFromDraft mocks base method.
+func (m *MockdraftRepo) CreateTrainingFromDraft(ctx context.Context, userID int64, date time.Time, trainingType model.TrainingType, durationMinutes int32) (*model.Training, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateTraining", ctx, userID, date, trainingType, durationMinutes, notes)
+	ret := m.ctrl.Call(m, "CreateTrainingFromDraft", ctx, userID, date, trainingType, durationMinutes)
 	ret0, _ := ret[0].(*model.Training)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CreateTraining indicates an expected call of CreateTraining.
-func (mr *MockdraftRepoMockRecorder) CreateTraining(ctx, userID, date, trainingType, durationMinutes, notes any) *gomock.Call {
+// CreateTrainingFromDraft indicates an expected call of CreateTrainingFromDraft.
+func (mr *MockdraftRepoMockRecorder) CreateTrainingFromDraft(ctx, userID, date, trainingType, durationMinutes any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateTraining", reflect.TypeOf((*MockdraftRepo)(nil).CreateTraining), ctx, userID, date, trainingType, durationMinutes, notes)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateTrainingFromDraft", reflect.TypeOf((*MockdraftRepo)(nil).CreateTrainingFromDraft), ctx, userID, date, trainingType, durationMinutes)
 }
 
 // DeleteDraft mocks base method.
@@ -235,15 +235,15 @@ func (m *Mockhandler) EXPECT() *MockhandlerMockRecorder {
 }
 
 // Handle mocks base method.
-func (m *Mockhandler) Handle(ctx context.Context, d *model.TrainingDraft, in dto.Input) error {
+func (m *Mockhandler) Handle(ctx context.Context, u *model.User, d *model.TrainingDraft, in dto.Input) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Handle", ctx, d, in)
+	ret := m.ctrl.Call(m, "Handle", ctx, u, d, in)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Handle indicates an expected call of Handle.
-func (mr *MockhandlerMockRecorder) Handle(ctx, d, in any) *gomock.Call {
+func (mr *MockhandlerMockRecorder) Handle(ctx, u, d, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*Mockhandler)(nil).Handle), ctx, d, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*Mockhandler)(nil).Handle), ctx, u, d, in)
 }

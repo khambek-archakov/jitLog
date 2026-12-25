@@ -267,7 +267,7 @@ func (uc *UseCase) applyUpdate(
 	ctx context.Context, in dto.Input, s *model.ScheduleSlot, day, minutes int16, trainingType model.TrainingType,
 	durationMinutes int16,
 ) error {
-	updated, err := uc.repo.UpdateSlot(ctx, s.ID, day, minutes, trainingType, durationMinutes)
+	updated, err := uc.repo.UpdateSlot(ctx, s.ID, s.UserID, day, minutes, trainingType, durationMinutes)
 	if err != nil {
 		return fmt.Errorf("update schedule slot: %w", err)
 	}
@@ -283,7 +283,7 @@ func (uc *UseCase) finishEdit(
 	ctx context.Context, in dto.Input, d *model.ScheduleEditDraft, day, minutes int16, trainingType model.TrainingType,
 	durationMinutes int16,
 ) error {
-	updated, err := uc.repo.UpdateSlot(ctx, d.SlotID, day, minutes, trainingType, durationMinutes)
+	updated, err := uc.repo.UpdateSlot(ctx, d.SlotID, d.UserID, day, minutes, trainingType, durationMinutes)
 	if err != nil {
 		return fmt.Errorf("update schedule slot: %w", err)
 	}

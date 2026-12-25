@@ -49,7 +49,7 @@ func TestDomainWiring(t *testing.T) {
 			name: "training:edit:* reaches trainingUpdate, not scheduleUpdate",
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "training:edit:7"},
 			call: func(m mocks, in dto.Input) {
-				m.update.EXPECT().Handle(gomock.Any(), userID, in).Return(nil)
+				m.update.EXPECT().Handle(gomock.Any(), u, in).Return(nil)
 			},
 		},
 		{

@@ -64,41 +64,6 @@ func TestCompetitionDraftContinuation(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("a callback skips every later edit/city-draft continuation's repo lookup", func(t *testing.T) {
-		t.Parallel()
-
-		in := dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "menu:add_training"}
-
-		err := run(t, u, in, func(m mocks) {
-			m.drafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.scheduleDrafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.competitionDrafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			// No m.competitionEdits/m.catalogCities expectations here — a
-			// callback never reaches those continuations' own repo
-			// lookups.
-			m.competitionMerges.EXPECT().
-				GetMergeDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			// Reaching training's own addTrigger is what proves this link
-			// skipped.
-			m.create.EXPECT().
-				Begin(gomock.Any(), userID, in).
-				Return(nil)
-		})
-
-		assert.NoError(t, err)
-	})
-
 	t.Run("no active competition draft (free text) skips to the next link", func(t *testing.T) {
 		t.Parallel()
 

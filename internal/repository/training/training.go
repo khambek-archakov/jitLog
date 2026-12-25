@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/khambek-archakov/jitLog/internal/model"
+	"github.com/khambek-archakov/jitLog/internal/repository/tx"
 )
 
 type Repository struct {
@@ -73,7 +74,7 @@ func (r *Repository) UpdateDraft(ctx context.Context, d *model.TrainingDraft) er
 func (r *Repository) DeleteDraft(ctx context.Context, userID int64) error {
 	const query = `delete from training_draft where user_id = $1`
 
-	_, err := r.db.Exec(ctx, query, userID)
+	_, err := tx.QuerierFromContext(ctx, r.db).Exec(ctx, query, userID)
 	if err != nil {
 		return fmt.Errorf("delete training draft: %w", err)
 	}
@@ -95,9 +96,42 @@ func (r *Repository) CreateTraining(
 		returning id, user_id, training_date, training_type, duration_minutes, rounds, notes, created_at
 	`
 
-	t, err := scanTraining(r.db.QueryRow(ctx, query, userID, date, trainingTypeToDB(trainingType), durationMinutes, notes))
+	t, err := scanTraining(
+		tx.QuerierFromContext(ctx, r.db).
+			QueryRow(ctx, query, userID, date, trainingTypeToDB(trainingType), durationMinutes, notes),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create training: %w", err)
+	}
+
+	return t, nil
+}
+
+// CreateTrainingFromDraft is the create wizard's last step: it inserts the
+// training and drops the user's draft in one transaction. Done separately,
+// a failure in between would leave the draft behind, and the user's next
+// tap would log the same training again.
+func (r *Repository) CreateTrainingFromDraft(
+	ctx context.Context,
+	userID int64,
+	date time.Time,
+	trainingType model.TrainingType,
+	durationMinutes int32,
+) (*model.Training, error) {
+	var t *model.Training
+
+	err := tx.WithTx(ctx, r.db, func(ctx context.Context) error {
+		var err error
+
+		t, err = r.CreateTraining(ctx, userID, date, trainingType, durationMinutes, nil)
+		if err != nil {
+			return err
+		}
+
+		return r.DeleteDraft(ctx, userID)
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return t, nil
@@ -306,9 +340,11 @@ func (r *Repository) LatestTrainingOnDate(ctx context.Context, userID int64, dat
 	return t, nil
 }
 
+// UpdateTraining only ever touches userID's own training — anyone else's id
+// is model.ErrNotFound.
 func (r *Repository) UpdateTraining(
 	ctx context.Context,
-	id int64,
+	id, userID int64,
 	date time.Time,
 	trainingType model.TrainingType,
 	durationMinutes int32,
@@ -317,13 +353,13 @@ func (r *Repository) UpdateTraining(
 ) (*model.Training, error) {
 	const query = `
 		update training
-		set training_date = $2, training_type = $3, duration_minutes = $4, rounds = $5, notes = $6
-		where id = $1
+		set training_date = $3, training_type = $4, duration_minutes = $5, rounds = $6, notes = $7
+		where id = $1 and user_id = $2
 		returning id, user_id, training_date, training_type, duration_minutes, rounds, notes, created_at
 	`
 
 	t, err := scanTraining(
-		r.db.QueryRow(ctx, query, id, date, trainingTypeToDB(trainingType), durationMinutes, rounds, notes),
+		r.db.QueryRow(ctx, query, id, userID, date, trainingTypeToDB(trainingType), durationMinutes, rounds, notes),
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, model.ErrNotFound
@@ -335,10 +371,10 @@ func (r *Repository) UpdateTraining(
 	return t, nil
 }
 
-func (r *Repository) DeleteTraining(ctx context.Context, id int64) error {
-	const query = `delete from training where id = $1`
+func (r *Repository) DeleteTraining(ctx context.Context, id, userID int64) error {
+	const query = `delete from training where id = $1 and user_id = $2`
 
-	_, err := r.db.Exec(ctx, query, id)
+	_, err := r.db.Exec(ctx, query, id, userID)
 	if err != nil {
 		return fmt.Errorf("delete training: %w", err)
 	}

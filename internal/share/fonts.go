@@ -20,21 +20,21 @@ const (
 	weightExtraBold
 )
 
-var fonts = map[weight]*truetype.Font{}
+var fonts = map[weight]*truetype.Font{
+	weightRegular:   mustParseFont(shareassets.FontRegular, "Inter-Regular.ttf"),
+	weightSemiBold:  mustParseFont(shareassets.FontSemiBold, "Inter-SemiBold.ttf"),
+	weightExtraBold: mustParseFont(shareassets.FontExtraBold, "Inter-ExtraBold.ttf"),
+}
 
-func init() {
-	parse := func(data []byte, name string) *truetype.Font {
-		f, err := truetype.Parse(data)
-		if err != nil {
-			panic(fmt.Errorf("parse embedded font %s: %w", name, err))
-		}
-
-		return f
+// mustParseFont panics on a font that doesn't parse: the files are embedded
+// at build time, so that can only be a broken build.
+func mustParseFont(data []byte, name string) *truetype.Font {
+	f, err := truetype.Parse(data)
+	if err != nil {
+		panic(fmt.Errorf("parse embedded font %s: %w", name, err))
 	}
 
-	fonts[weightRegular] = parse(shareassets.FontRegular, "Inter-Regular.ttf")
-	fonts[weightSemiBold] = parse(shareassets.FontSemiBold, "Inter-SemiBold.ttf")
-	fonts[weightExtraBold] = parse(shareassets.FontExtraBold, "Inter-ExtraBold.ttf")
+	return f
 }
 
 // face builds a font.Face at points — DPI 72 so a "point" here is

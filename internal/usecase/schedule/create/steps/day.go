@@ -40,8 +40,13 @@ func (s *DayStep) Handle(ctx context.Context, d *model.ScheduleDraft, in dto.Inp
 		return s.bot.SendWithKeyboard(ctx, in.ChatID, dayQuestion, dayKeyboard())
 	}
 
-	if !in.HasCallback {
+	if !in.HasCallback && !in.HasMessage {
 		return nil
+	}
+
+	if !in.HasCallback {
+		// Only a button answers this one — ask again rather than stay silent.
+		return s.bot.SendWithKeyboard(ctx, in.ChatID, dayQuestion, dayKeyboard())
 	}
 
 	day, ok := dayFromCallback(in.CallbackData)

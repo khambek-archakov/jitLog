@@ -152,33 +152,19 @@ func (mr *MockdraftRepoMockRecorder) CountTrainings(ctx, userID any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountTrainings", reflect.TypeOf((*MockdraftRepo)(nil).CountTrainings), ctx, userID)
 }
 
-// CreateTraining mocks base method.
-func (m *MockdraftRepo) CreateTraining(ctx context.Context, userID int64, date time.Time, trainingType model.TrainingType, durationMinutes int32, notes *string) (*model.Training, error) {
+// CreateTrainingFromDraft mocks base method.
+func (m *MockdraftRepo) CreateTrainingFromDraft(ctx context.Context, userID int64, date time.Time, trainingType model.TrainingType, durationMinutes int32) (*model.Training, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateTraining", ctx, userID, date, trainingType, durationMinutes, notes)
+	ret := m.ctrl.Call(m, "CreateTrainingFromDraft", ctx, userID, date, trainingType, durationMinutes)
 	ret0, _ := ret[0].(*model.Training)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CreateTraining indicates an expected call of CreateTraining.
-func (mr *MockdraftRepoMockRecorder) CreateTraining(ctx, userID, date, trainingType, durationMinutes, notes any) *gomock.Call {
+// CreateTrainingFromDraft indicates an expected call of CreateTrainingFromDraft.
+func (mr *MockdraftRepoMockRecorder) CreateTrainingFromDraft(ctx, userID, date, trainingType, durationMinutes any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateTraining", reflect.TypeOf((*MockdraftRepo)(nil).CreateTraining), ctx, userID, date, trainingType, durationMinutes, notes)
-}
-
-// DeleteDraft mocks base method.
-func (m *MockdraftRepo) DeleteDraft(ctx context.Context, userID int64) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteDraft", ctx, userID)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// DeleteDraft indicates an expected call of DeleteDraft.
-func (mr *MockdraftRepoMockRecorder) DeleteDraft(ctx, userID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteDraft", reflect.TypeOf((*MockdraftRepo)(nil).DeleteDraft), ctx, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateTrainingFromDraft", reflect.TypeOf((*MockdraftRepo)(nil).CreateTrainingFromDraft), ctx, userID, date, trainingType, durationMinutes)
 }
 
 // UpdateDraft mocks base method.

@@ -13,14 +13,26 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
+	"github.com/khambek-archakov/jitLog/internal/usecase/internal/usertime"
 	"github.com/khambek-archakov/jitLog/internal/usecase/training/info"
 	"github.com/khambek-archakov/jitLog/internal/usecase/training/internal/calendar"
+	"github.com/khambek-archakov/jitLog/internal/usecase/training/internal/duration"
 )
 
 const notFoundText = "Тренировка не найдена."
+
+// maxNotesLength keeps the training card, notes included, well within
+// Telegram's own 4096-character message limit.
+const maxNotesLength = 1000
+
+const (
+	notesNotText = "Заметка — это текст: напиши её сообщением."
+	notesTooLong = "Слишком длинно 🤔\nЗаметка — максимум 1000 символов."
+)
 
 const roundsNotParsed = "Не смог разобрать число, напиши количество схваток цифрами (0–49)."
 
@@ -46,7 +58,7 @@ func New(bot sender, repo trainingRepo) *UseCase {
 
 // Handle dispatches every training:edit:* callback — Router only reaches
 // this usecase for that prefix.
-func (uc *UseCase) Handle(ctx context.Context, userID int64, in dto.Input) error {
+func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) error {
 	if !in.HasCallback {
 		return nil
 	}
@@ -68,7 +80,7 @@ func (uc *UseCase) Handle(ctx context.Context, userID int64, in dto.Input) error
 		return fmt.Errorf("get training: %w", err)
 	}
 
-	if t.UserID != userID {
+	if t.UserID != u.ID {
 		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, notFoundText)
 	}
 
@@ -77,7 +89,7 @@ func (uc *UseCase) Handle(ctx context.Context, userID int64, in dto.Input) error
 		return uc.showMenu(ctx, in, t.ID)
 
 	case action == "date" || strings.HasPrefix(action, "date:"):
-		return uc.handleDate(ctx, in, t, strings.TrimPrefix(action, "date"))
+		return uc.handleDate(ctx, u, in, t, strings.TrimPrefix(action, "date"))
 
 	case action == "type" || strings.HasPrefix(action, "type:"):
 		return uc.handleType(ctx, in, t, strings.TrimPrefix(action, "type"))
@@ -116,12 +128,12 @@ func (uc *UseCase) Continue(ctx context.Context, d *model.TrainingEditDraft, in 
 
 	switch d.Field {
 	case model.TrainingEditFieldDuration:
-		minutes, err := strconv.Atoi(strings.TrimSpace(in.Text))
-		if err != nil || minutes <= 0 {
-			return uc.bot.Send(ctx, in.ChatID, "Не смог разобрать число, напиши длительность в минутах цифрами.")
+		minutes, ok := duration.Parse(in.Text)
+		if !ok {
+			return uc.bot.Send(ctx, in.ChatID, duration.NotParsedText)
 		}
 
-		return uc.finishEdit(ctx, in, d, t.Date, t.TrainingType, int32(minutes), t.Rounds, t.Notes)
+		return uc.finishEdit(ctx, in, d, t.Date, t.TrainingType, minutes, t.Rounds, t.Notes)
 
 	case model.TrainingEditFieldRounds:
 		rounds, ok := parseRounds(in.Text)
@@ -133,6 +145,12 @@ func (uc *UseCase) Continue(ctx context.Context, d *model.TrainingEditDraft, in 
 
 	case model.TrainingEditFieldNotes:
 		text := strings.TrimSpace(in.Text)
+		if text == "" {
+			return uc.bot.Send(ctx, in.ChatID, notesNotText)
+		}
+		if utf8.RuneCountInString(text) > maxNotesLength {
+			return uc.bot.Send(ctx, in.ChatID, notesTooLong)
+		}
 
 		return uc.finishEdit(ctx, in, d, t.Date, t.TrainingType, t.DurationMinutes, t.Rounds, &text)
 
@@ -149,11 +167,12 @@ func (uc *UseCase) showMenu(ctx context.Context, in dto.Input, id int64) error {
 	return uc.bot.EditMessageWithKeyboard(ctx, in.ChatID, in.MessageID, "✏️ Что изменить?", editMenuKeyboard(id))
 }
 
-func (uc *UseCase) handleDate(ctx context.Context, in dto.Input, t *model.Training, sub string) error {
+func (uc *UseCase) handleDate(ctx context.Context, u *model.User, in dto.Input, t *model.Training, sub string) error {
+	today := usertime.Today(u)
+
 	switch {
 	case sub == "":
-		now := time.Now()
-		return uc.showCalendar(ctx, in, t.ID, now.Year(), now.Month())
+		return uc.showCalendar(ctx, in, t.ID, today.Year(), today.Month(), today)
 
 	case strings.HasPrefix(sub, ":cal:"):
 		year, month, ok := calendar.ParseYearMonth(strings.TrimPrefix(sub, ":cal:"))
@@ -161,11 +180,11 @@ func (uc *UseCase) handleDate(ctx context.Context, in dto.Input, t *model.Traini
 			return uc.bot.AnswerCallback(ctx, in.CallbackID)
 		}
 
-		return uc.showCalendar(ctx, in, t.ID, year, month)
+		return uc.showCalendar(ctx, in, t.ID, year, month, today)
 
 	case strings.HasPrefix(sub, ":pick:"):
 		date, ok := calendar.ParseDate(strings.TrimPrefix(sub, ":pick:"))
-		if !ok {
+		if !ok || date.After(today) {
 			return uc.bot.AnswerCallback(ctx, in.CallbackID)
 		}
 
@@ -176,13 +195,16 @@ func (uc *UseCase) handleDate(ctx context.Context, in dto.Input, t *model.Traini
 	}
 }
 
-func (uc *UseCase) showCalendar(ctx context.Context, in dto.Input, id int64, year int, month time.Month) error {
+func (uc *UseCase) showCalendar(
+	ctx context.Context, in dto.Input, id int64, year int, month time.Month, today time.Time,
+) error {
 	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
 		return err
 	}
 
 	return uc.bot.EditMessageWithKeyboard(
-		ctx, in.ChatID, in.MessageID, calendar.Text(year, month), calendar.Keyboard(year, month, dateCalendarCallbacks(id)),
+		ctx, in.ChatID, in.MessageID, calendar.Text(year, month),
+		calendar.Keyboard(year, month, today, dateCalendarCallbacks(id)),
 	)
 }
 
@@ -226,12 +248,12 @@ func (uc *UseCase) handleDuration(ctx context.Context, in dto.Input, t *model.Tr
 		return uc.bot.SendWithKeyboard(ctx, in.ChatID, "Напиши длительность в минутах, например: 45", cancelKeyboard(t.ID))
 	}
 
-	minutes, err := strconv.Atoi(value)
-	if err != nil {
+	minutes, ok := duration.Parse(value)
+	if !ok {
 		return uc.bot.AnswerCallback(ctx, in.CallbackID)
 	}
 
-	return uc.applyUpdate(ctx, in, t, t.Date, t.TrainingType, int32(minutes), t.Rounds, t.Notes)
+	return uc.applyUpdate(ctx, in, t, t.Date, t.TrainingType, minutes, t.Rounds, t.Notes)
 }
 
 // handleRounds mirrors handleDuration — quick picks ride a callback,
@@ -301,9 +323,9 @@ func cancelKeyboard(id int64) dto.Keyboard {
 
 func (uc *UseCase) applyUpdate(
 	ctx context.Context, in dto.Input, t *model.Training,
-	date time.Time, trainingType model.TrainingType, duration int32, rounds *int16, notes *string,
+	date time.Time, trainingType model.TrainingType, minutes int32, rounds *int16, notes *string,
 ) error {
-	updated, err := uc.repo.UpdateTraining(ctx, t.ID, date, trainingType, duration, rounds, notes)
+	updated, err := uc.repo.UpdateTraining(ctx, t.ID, t.UserID, date, trainingType, minutes, rounds, notes)
 	if err != nil {
 		return fmt.Errorf("update training: %w", err)
 	}
@@ -317,9 +339,9 @@ func (uc *UseCase) applyUpdate(
 
 func (uc *UseCase) finishEdit(
 	ctx context.Context, in dto.Input, d *model.TrainingEditDraft,
-	date time.Time, trainingType model.TrainingType, duration int32, rounds *int16, notes *string,
+	date time.Time, trainingType model.TrainingType, minutes int32, rounds *int16, notes *string,
 ) error {
-	updated, err := uc.repo.UpdateTraining(ctx, d.TrainingID, date, trainingType, duration, rounds, notes)
+	updated, err := uc.repo.UpdateTraining(ctx, d.TrainingID, d.UserID, date, trainingType, minutes, rounds, notes)
 	if err != nil {
 		return fmt.Errorf("update training: %w", err)
 	}

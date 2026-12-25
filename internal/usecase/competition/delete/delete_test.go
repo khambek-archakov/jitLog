@@ -135,7 +135,7 @@ func TestUseCase_Handle(t *testing.T) {
 			},
 			prepare: func(sender *Mocksender, repo *MockcompetitionRepo) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
-				repo.EXPECT().DeleteUserCompetition(gomock.Any(), int64(7)).Return(nil)
+				repo.EXPECT().DeleteUserCompetition(gomock.Any(), int64(7), userID).Return(nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 
 				sender.EXPECT().
@@ -172,7 +172,7 @@ func TestUseCase_Handle(t *testing.T) {
 			},
 			prepare: func(sender *Mocksender, repo *MockcompetitionRepo) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
-				repo.EXPECT().DeleteUserCompetition(gomock.Any(), int64(7)).Return(errors.New("fail"))
+				repo.EXPECT().DeleteUserCompetition(gomock.Any(), int64(7), userID).Return(errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.Error(t, err)

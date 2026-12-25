@@ -273,7 +273,20 @@ func (uc *UseCase) handleExisting(
 		return fmt.Errorf("get competition: %w", err)
 	}
 
+	if existing.Status == model.CompetitionStatusRejected {
+		return nil // not in the catalog, so nothing there to keep up to date.
+	}
+
 	if !competitionDrifted(existing, date, endDate, city) {
+		return nil
+	}
+
+	dismissed, err := uc.alreadyDismissed(ctx, existing.ID, date, endDate, city)
+	if err != nil {
+		return err
+	}
+
+	if dismissed {
 		return nil
 	}
 
@@ -288,6 +301,27 @@ func (uc *UseCase) handleExisting(
 	)
 
 	return nil
+}
+
+// alreadyDismissed reports whether the admin has already answered
+// "➡️ Оставить" to this exact proposal. A different one (the source moved
+// the date again) is a new question.
+func (uc *UseCase) alreadyDismissed(
+	ctx context.Context, competitionID int64, date time.Time, endDate *time.Time, city string,
+) (bool, error) {
+	diff, err := uc.repo.GetImportDiff(ctx, competitionID)
+	if errors.Is(err, model.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get competition import diff: %w", err)
+	}
+
+	same := diff.ProposedDate.Equal(date) &&
+		datePtrEqual(diff.ProposedEndDate, endDate) &&
+		diff.ProposedCity != nil && *diff.ProposedCity == city
+
+	return diff.DismissedAt != nil && same, nil
 }
 
 func (uc *UseCase) monitoringFailure(ctx context.Context, reason string) error {

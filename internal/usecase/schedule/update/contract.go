@@ -19,7 +19,7 @@ type sender interface {
 type slotRepo interface {
 	GetSlot(ctx context.Context, id int64) (*model.ScheduleSlot, error)
 	UpdateSlot(
-		ctx context.Context, id int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType,
+		ctx context.Context, id, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType,
 		durationMinutes int16,
 	) (*model.ScheduleSlot, error)
 	SetEditDraft(ctx context.Context, userID, slotID int64, field model.ScheduleEditField) error

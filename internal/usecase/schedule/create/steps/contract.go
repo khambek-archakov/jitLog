@@ -21,8 +21,7 @@ type sender interface {
 // convention as training/create/steps' own draftRepo.
 type draftRepo interface {
 	UpdateDraft(ctx context.Context, d *model.ScheduleDraft) error
-	CreateSlot(
+	CreateSlotFromDraft(
 		ctx context.Context, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType,
 	) (*model.ScheduleSlot, error)
-	DeleteDraft(ctx context.Context, userID int64) error
 }

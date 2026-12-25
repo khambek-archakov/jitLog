@@ -407,6 +407,13 @@ func TestRun_existingCompetitions(t *testing.T) {
 		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
 			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
 
+		// The admin once kept the date as it was; this is another proposal.
+		dismissedAt := time.Now()
+		repo.EXPECT().GetImportDiff(gomock.Any(), int64(50)).
+			Return(&model.CompetitionImportDiff{
+				CompetitionID: 50, ProposedDate: time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC), DismissedAt: &dismissedAt,
+			}, nil)
+
 		oldCity := "Москва"
 		repo.EXPECT().GetCompetition(gomock.Any(), int64(50)).
 			Return(&model.Competition{
@@ -439,6 +446,66 @@ func TestRun_existingCompetitions(t *testing.T) {
 		report, err := uc.Run(context.Background(), false)
 		require.NoError(t, err)
 		require.Len(t, report.Diffs, 1)
+	})
+
+	t.Run("a proposal the admin already declined isn't sent again", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		bot, repo, pages := NewMocksender(ctrl), NewMockrepo(ctrl), NewMockpageLoader(ctrl)
+
+		html := pageHTML(
+			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Saint Petersburg, Russia"),
+		)
+		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
+		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
+
+		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
+			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
+
+		date := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+		oldCity, newCity, dismissedAt := "Москва", "Санкт-Петербург", time.Now()
+
+		repo.EXPECT().GetCompetition(gomock.Any(), int64(50)).
+			Return(&model.Competition{ID: 50, Title: "Moscow Open", Date: date, City: &oldCity}, nil)
+		repo.EXPECT().GetImportDiff(gomock.Any(), int64(50)).
+			Return(&model.CompetitionImportDiff{
+				CompetitionID: 50, ProposedDate: date, ProposedCity: &newCity, DismissedAt: &dismissedAt,
+			}, nil)
+
+		uc := newUseCase(bot, repo, pages, []string{"RU"}, map[string]string{"Saint Petersburg": "Санкт-Петербург"})
+
+		report, err := uc.Run(context.Background(), false)
+		require.NoError(t, err)
+		assert.Empty(t, report.Diffs)
+	})
+
+	t.Run("a rejected competition is left alone however much it drifts", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		bot, repo, pages := NewMocksender(ctrl), NewMockrepo(ctrl), NewMockpageLoader(ctrl)
+
+		html := pageHTML(
+			card(1, "Moscow Open", "October 10", "https://ajptour.com/en/event/1", "RU", "Venue, Moscow, Russia"),
+		)
+		pages.EXPECT().Load(gomock.Any()).Return(html, 200, nil)
+		repo.EXPECT().ListPendingUnauthored(gomock.Any()).Return(nil, nil)
+
+		repo.EXPECT().FindSourceByURL(gomock.Any(), "https://ajptour.com/en/event/1").
+			Return(&model.CompetitionSource{CompetitionID: 50, URL: "https://ajptour.com/en/event/1", IsPrimary: true}, nil)
+		repo.EXPECT().GetCompetition(gomock.Any(), int64(50)).
+			Return(&model.Competition{
+				ID: 50, Title: "Moscow Open", Status: model.CompetitionStatusRejected,
+				Date: time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC),
+			}, nil)
+
+		uc := newUseCase(bot, repo, pages, []string{"RU"}, map[string]string{"Moscow": "Москва"})
+
+		report, err := uc.Run(context.Background(), false)
+		require.NoError(t, err)
+		assert.Empty(t, report.Created)
+		assert.Empty(t, report.Diffs)
 	})
 }
 

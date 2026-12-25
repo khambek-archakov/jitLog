@@ -25,9 +25,14 @@ func NewType(bot sender, repo draftRepo) *TypeStep {
 	return &TypeStep{bot: bot, repo: repo}
 }
 
-func (s *TypeStep) Handle(ctx context.Context, d *model.TrainingDraft, in dto.Input) error {
-	if !in.HasCallback {
+func (s *TypeStep) Handle(ctx context.Context, _ *model.User, d *model.TrainingDraft, in dto.Input) error {
+	if !in.HasCallback && !in.HasMessage {
 		return nil
+	}
+
+	if !in.HasCallback {
+		// Only a button answers this one — ask again rather than stay silent.
+		return s.bot.SendWithKeyboard(ctx, in.ChatID, typeQuestion, typeKeyboard())
 	}
 
 	if in.CallbackData == callbackBack {

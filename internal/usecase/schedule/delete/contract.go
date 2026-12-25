@@ -18,5 +18,5 @@ type sender interface {
 
 type slotRepo interface {
 	GetSlot(ctx context.Context, id int64) (*model.ScheduleSlot, error)
-	DeleteSlot(ctx context.Context, id int64) error
+	DeleteSlot(ctx context.Context, id, userID int64) error
 }

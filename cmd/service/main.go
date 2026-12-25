@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -64,6 +66,22 @@ const (
 // in-process (no separate binary, no systemd unit): both jobs are cheap
 // and their own idempotency already tolerates being checked this often.
 const reminderInterval = 15 * time.Minute
+
+// telegramTimeout bounds every request to Telegram — see
+// tgbotapigateway.NewHTTPClient. Kept above pollTimeout so it never races
+// a legitimate long poll.
+const telegramTimeout = 45 * time.Second
+
+// pollTimeout is how long Telegram holds a long poll open, in seconds.
+const pollTimeout = 30
+
+// shutdownTimeout is how long a stopping process waits for the updates and
+// the jobs it has already started. Anything normal finishes in well under
+// a second; the limit only matters if Telegram or the database hangs.
+const shutdownTimeout = 40 * time.Second
+
+// healthTimeout bounds /health's own database ping.
+const healthTimeout = 2 * time.Second
 
 func main() {
 	os.Exit(run())
@@ -127,15 +145,7 @@ func run() int {
 	logger.Info("postgres connected")
 
 	// telegram bot
-	//
-	// A client-side timeout is required here: tgbotapi's own NewBotAPI
-	// uses a bare &http.Client{} with no Timeout, so a stalled connection
-	// to Telegram would otherwise hang forever (per-update context
-	// deadlines in internal/handler/update only bound DB calls — pgx
-	// respects ctx, this http.Client doesn't see it at all). Kept above
-	// updateConfig.Timeout (30s, the long-poll's own server-side wait
-	// below) so it never races a legitimate long poll.
-	bot, err := tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, &http.Client{Timeout: 45 * time.Second})
+	bot, err := tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, tgbotapigateway.NewHTTPClient(telegramTimeout))
 	if err != nil {
 		logger.Error("failed to init telegram bot", "error", err)
 		return fail
@@ -148,7 +158,7 @@ func run() int {
 	schedules := schedulerepo.New(DB)
 	competitions := competitionrepo.New(DB)
 	reminders := reminderrepo.New(DB)
-	gateway := tgbotapigateway.New(bot)
+	gateway := tgbotapigateway.New(bot, logger)
 
 	onboardingUseCase := onboarding.New(gateway, users)
 	trainingCreateUseCase := create.New(gateway, trainings)
@@ -171,7 +181,7 @@ func run() int {
 	competitionUpdateUseCase := competitionupdate.New(gateway, competitions)
 	competitionDeleteUseCase := competitiondelete.New(gateway, competitions)
 	competitionSubmitUseCase := submit.New(gateway, competitions, adminTelegramID)
-	competitionModerateUseCase := moderate.New(gateway, competitions, users, adminTelegramID)
+	competitionModerateUseCase := moderate.New(gateway, competitions, users, adminTelegramID, logger)
 	catalogInfoUseCase := cataloginfo.New(gateway, competitions)
 	catalogAddUseCase := catalogadd.New(gateway, competitions)
 	reminderUseCase := reminder.New(gateway, users, schedules, trainings, reminders, logger)
@@ -219,17 +229,14 @@ func run() int {
 	})
 	appRouter := router.New(appChain, users)
 
-	updateHandler := updatehandler.New(appRouter, logger)
+	updateHandler := updatehandler.New(appRouter, gateway, logger)
 
 	// prometheus + health server
 	httpMux := http.NewServeMux()
 
 	httpMux.Handle("/metrics", promhttp.Handler())
 
-	httpMux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
+	httpMux.HandleFunc("/health", healthHandler(DB, logger))
 
 	httpServer := &http.Server{
 		Addr:              ":8080",
@@ -246,57 +253,125 @@ func run() int {
 		}
 	}()
 
+	// background work: Telegram updates and the ticked jobs. Both outlive
+	// ctx on purpose — see the shutdown sequence below.
+	var background sync.WaitGroup
+
 	// weekly training reminder + winback nudge — run once immediately (so
 	// a restart mid-send-window doesn't have to wait out a full tick) and
 	// then every reminderInterval, sharing one ticker per the winback
 	// feature's own spec.
-	runTickedJobs := func() {
-		if err := reminderUseCase.Run(ctx); err != nil {
-			logger.Error("reminder run failed", "error", err)
-		}
-
-		if err := winbackUseCase.Run(ctx); err != nil {
-			logger.Error("winback run failed", "error", err)
-		}
-	}
-
-	go func() {
-		runTickedJobs()
-
+	background.Go(func() {
 		ticker := time.NewTicker(reminderInterval)
 		defer ticker.Stop()
 
 		for {
+			runJob(ctx, logger, "reminder", reminderUseCase.Run)
+			runJob(ctx, logger, "winback", winbackUseCase.Run)
+
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				runTickedJobs()
 			}
 		}
-	}()
+	})
 
 	// telegram updates
 	updateConfig := tgbotapi.NewUpdate(0)
-	updateConfig.Timeout = 30
+	updateConfig.Timeout = pollTimeout
 
 	updates := bot.GetUpdatesChan(updateConfig)
 
-	go updateHandler.Handle(ctx, updates)
+	handleCtx, stopHandling := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopHandling()
+
+	background.Go(func() { updateHandler.Handle(handleCtx, updates) })
 
 	<-ctx.Done()
 
 	logger.Info("shutdown signal received")
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The order matters: polling stops first, and only then does the
+	// handler drain what's left in the channel. The other way round, one
+	// more poll could still confirm updates to Telegram that nobody is
+	// left to read.
+	bot.StopReceivingUpdates()
+	stopHandling()
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer shutdownCancel()
+
+	code := success
+
+	if err := waitFor(shutdownCtx, &background); err != nil {
+		logger.Error("background work did not finish in time", "error", err)
+
+		code = fail
+	}
 
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http shutdown failed", "error", err)
-		return fail
+
+		code = fail
 	}
 
 	logger.Info("application stopped")
 
-	return success
+	return code
+}
+
+// runJob runs one ticked job. A panic is logged and contained: this runs
+// in a goroutine of its own, so it would otherwise take the whole bot down
+// — and since the jobs run right at startup, again after every restart.
+func runJob(ctx context.Context, logger *slog.Logger, name string, job func(context.Context) error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Error("job panicked", "job", name, "panic", r, "stack", string(debug.Stack()))
+		}
+	}()
+
+	if err := job(ctx); err != nil {
+		logger.Error("job failed", "job", name, "error", err)
+	}
+}
+
+// waitFor waits for wg, giving up once ctx is done.
+func waitFor(ctx context.Context, wg *sync.WaitGroup) error {
+	done := make(chan struct{})
+
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// pinger is what /health needs from the database pool.
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// healthHandler reports whether the bot can actually do its job — which it
+// can't without the database, however alive the process itself is.
+func healthHandler(db pinger, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+		defer cancel()
+
+		if err := db.Ping(ctx); err != nil {
+			logger.Error("health check failed", "error", err)
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		_, _ = w.Write([]byte("ok"))
+	}
 }

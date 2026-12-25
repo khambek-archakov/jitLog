@@ -9,7 +9,7 @@ import (
 )
 
 func mergeCandidateKeyboard(pendingID int64, candidates []*model.Competition) dto.Keyboard {
-	kb := make(dto.Keyboard, 0, len(candidates))
+	kb := make(dto.Keyboard, 0, len(candidates)+1)
 
 	for _, c := range candidates {
 		label := info.FormatDateRow(c.Date) + " — " + c.Title
@@ -22,5 +22,5 @@ func mergeCandidateKeyboard(pendingID int64, candidates []*model.Competition) dt
 		}))
 	}
 
-	return kb
+	return append(kb, dupCancelKeyboard(pendingID)...)
 }

@@ -79,7 +79,7 @@ func TestUseCase_Begin(t *testing.T) {
 
 			uc := create.New(mockSender, mockRepo)
 
-			err := uc.Begin(context.Background(), userID, in)
+			err := uc.Begin(context.Background(), &model.User{ID: userID}, in)
 
 			tc.expected(t, err)
 		})
@@ -110,16 +110,12 @@ func TestUseCase_Continue(t *testing.T) {
 			in: dto.Input{ChatID: chatID, HasMessage: true, Text: "60"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
 				repo.EXPECT().
-					CreateTraining(gomock.Any(), int64(42), trainingDate, model.TrainingTypeGi, int32(60), gomock.Nil()).
+					CreateTrainingFromDraft(gomock.Any(), int64(42), trainingDate, model.TrainingTypeGi, int32(60)).
 					Return(&model.Training{ID: 7, Date: trainingDate, TrainingType: model.TrainingTypeGi, DurationMinutes: 60}, nil)
 
 				repo.EXPECT().
 					CountTrainings(gomock.Any(), int64(42)).
 					Return(1, nil)
-
-				repo.EXPECT().
-					DeleteDraft(gomock.Any(), int64(42)).
-					Return(nil)
 
 				confirmation := sender.EXPECT().
 					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).
@@ -195,7 +191,7 @@ func TestUseCase_Continue(t *testing.T) {
 
 			uc := create.New(mockSender, mockRepo)
 
-			err := uc.Continue(context.Background(), tc.d, tc.in)
+			err := uc.Continue(context.Background(), &model.User{ID: 42}, tc.d, tc.in)
 
 			tc.expected(t, err)
 		})

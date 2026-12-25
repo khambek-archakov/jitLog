@@ -151,20 +151,6 @@ func (mr *MockrepoMockRecorder) ApplyImportDiff(ctx, competitionID any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ApplyImportDiff", reflect.TypeOf((*Mockrepo)(nil).ApplyImportDiff), ctx, competitionID)
 }
 
-// DeleteImportDiff mocks base method.
-func (m *Mockrepo) DeleteImportDiff(ctx context.Context, competitionID int64) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteImportDiff", ctx, competitionID)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// DeleteImportDiff indicates an expected call of DeleteImportDiff.
-func (mr *MockrepoMockRecorder) DeleteImportDiff(ctx, competitionID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteImportDiff", reflect.TypeOf((*Mockrepo)(nil).DeleteImportDiff), ctx, competitionID)
-}
-
 // DeleteMergeDraft mocks base method.
 func (m *Mockrepo) DeleteMergeDraft(ctx context.Context, userID int64) error {
 	m.ctrl.T.Helper()
@@ -177,6 +163,20 @@ func (m *Mockrepo) DeleteMergeDraft(ctx context.Context, userID int64) error {
 func (mr *MockrepoMockRecorder) DeleteMergeDraft(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMergeDraft", reflect.TypeOf((*Mockrepo)(nil).DeleteMergeDraft), ctx, userID)
+}
+
+// DismissImportDiff mocks base method.
+func (m *Mockrepo) DismissImportDiff(ctx context.Context, competitionID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DismissImportDiff", ctx, competitionID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DismissImportDiff indicates an expected call of DismissImportDiff.
+func (mr *MockrepoMockRecorder) DismissImportDiff(ctx, competitionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DismissImportDiff", reflect.TypeOf((*Mockrepo)(nil).DismissImportDiff), ctx, competitionID)
 }
 
 // GetPrimarySourceURL mocks base method.

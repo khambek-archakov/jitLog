@@ -21,6 +21,10 @@ import (
 const (
 	notFoundText = "Соревнование не найдено."
 	needsURLText = "Нужна ссылка, чтобы предложить соревнование в каталог."
+
+	alreadyLinkedText = "Это соревнование уже отправлено в каталог."
+	rejectedText      = "Это соревнование уже проверяли и в каталог не взяли. В твоём списке оно остаётся."
+	noCandidateText   = "Этого соревнования больше нет в каталоге."
 )
 
 // callbackSubmitPrefix is followed by "{id}" (the initial tap),
@@ -70,6 +74,12 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, needsURLText)
 	}
 
+	// Set by the very first successful tap, so a repeat one (the buttons
+	// stay in the chat) must not submit the same record twice.
+	if c.CompetitionID != nil {
+		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, alreadyLinkedText)
+	}
+
 	switch {
 	case action == "":
 		return uc.begin(ctx, u, c, in)
@@ -96,15 +106,7 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 func (uc *UseCase) begin(ctx context.Context, u *model.User, c *model.UserCompetition, in dto.Input) error {
 	source, err := uc.repo.FindSourceByURL(ctx, *c.URL)
 	if err == nil {
-		if err := uc.repo.LinkUserCompetition(ctx, c.ID, source.CompetitionID); err != nil {
-			return fmt.Errorf("link user competition: %w", err)
-		}
-
-		if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
-			return err
-		}
-
-		return uc.bot.Send(ctx, in.ChatID, "Такое соревнование уже есть в каталоге — привязал твою запись к нему.")
+		return uc.linkToKnown(ctx, c, in, source.CompetitionID)
 	}
 	if !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("find competition source by url: %w", err)
@@ -128,13 +130,50 @@ func (uc *UseCase) begin(ctx context.Context, u *model.User, c *model.UserCompet
 	return uc.createNew(ctx, u, c, in)
 }
 
-func (uc *UseCase) attach(ctx context.Context, c *model.UserCompetition, in dto.Input, candidateID int64) error {
-	if err := uc.repo.AddCompetitionSource(ctx, candidateID, *c.URL, false); err != nil {
-		return fmt.Errorf("add competition source: %w", err)
+// linkToKnown handles a URL the catalog has already seen: the record is
+// attached to that entry, unless the admin rejected it — then the user is
+// told so, and nothing is linked.
+func (uc *UseCase) linkToKnown(ctx context.Context, c *model.UserCompetition, in dto.Input, competitionID int64) error {
+	known, err := uc.repo.GetCompetition(ctx, competitionID)
+	if err != nil {
+		return fmt.Errorf("get competition: %w", err)
 	}
 
-	if err := uc.repo.LinkUserCompetition(ctx, c.ID, candidateID); err != nil {
+	if known.Status == model.CompetitionStatusRejected {
+		if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
+			return err
+		}
+
+		return uc.bot.Send(ctx, in.ChatID, rejectedText)
+	}
+
+	if err := uc.repo.LinkUserCompetition(ctx, c.ID, known.ID); err != nil {
 		return fmt.Errorf("link user competition: %w", err)
+	}
+
+	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
+		return err
+	}
+
+	return uc.bot.Send(ctx, in.ChatID, "Такое соревнование уже есть в каталоге — привязал твою запись к нему.")
+}
+
+func (uc *UseCase) attach(ctx context.Context, c *model.UserCompetition, in dto.Input, candidateID int64) error {
+	candidate, err := uc.repo.GetCompetition(ctx, candidateID)
+	if errors.Is(err, model.ErrNotFound) {
+		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, noCandidateText)
+	}
+	if err != nil {
+		return fmt.Errorf("get competition: %w", err)
+	}
+
+	// The candidate list may be old: the admin could have rejected it since.
+	if candidate.Status == model.CompetitionStatusRejected {
+		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, noCandidateText)
+	}
+
+	if err := uc.repo.AttachUserCompetition(ctx, c.ID, candidate.ID, *c.URL); err != nil {
+		return fmt.Errorf("attach user competition: %w", err)
 	}
 
 	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
@@ -145,17 +184,19 @@ func (uc *UseCase) attach(ctx context.Context, c *model.UserCompetition, in dto.
 }
 
 func (uc *UseCase) createNew(ctx context.Context, u *model.User, c *model.UserCompetition, in dto.Input) error {
-	created, err := uc.repo.CreateCompetition(ctx, c.Title, c.Date, c.EndDate, c.City, u.ID)
+	created, err := uc.repo.SubmitCompetition(ctx, c, u.ID)
+	if errors.Is(err, model.ErrDuplicateSource) {
+		// Someone else submitted the same link while this user was looking
+		// at the candidate list.
+		source, err := uc.repo.FindSourceByURL(ctx, *c.URL)
+		if err != nil {
+			return fmt.Errorf("find competition source by url: %w", err)
+		}
+
+		return uc.linkToKnown(ctx, c, in, source.CompetitionID)
+	}
 	if err != nil {
-		return fmt.Errorf("create competition: %w", err)
-	}
-
-	if err := uc.repo.AddCompetitionSource(ctx, created.ID, *c.URL, true); err != nil {
-		return fmt.Errorf("add competition source: %w", err)
-	}
-
-	if err := uc.repo.LinkUserCompetition(ctx, c.ID, created.ID); err != nil {
-		return fmt.Errorf("link user competition: %w", err)
+		return fmt.Errorf("submit competition: %w", err)
 	}
 
 	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {

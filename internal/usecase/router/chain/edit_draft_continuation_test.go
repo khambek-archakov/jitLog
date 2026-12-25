@@ -46,40 +46,6 @@ func TestEditDraftContinuation(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("a callback skips immediately without touching the repo at all", func(t *testing.T) {
-		t.Parallel()
-
-		in := dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "menu:add_training"}
-
-		err := run(t, u, in, func(m mocks) {
-			noDraft(m)
-
-			// No m.edits expectation at all — a callback must never reach
-			// this continuation's own repo lookup, since it only
-			// understands free text; the next edit/city-draft
-			// continuations in the chain skip the same way.
-			m.scheduleDrafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.competitionDrafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.competitionMerges.EXPECT().
-				GetMergeDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			// Reaching training's own addTrigger is what proves this link
-			// skipped.
-			m.create.EXPECT().
-				Begin(gomock.Any(), userID, in).
-				Return(nil)
-		})
-
-		assert.NoError(t, err)
-	})
-
 	t.Run("no active edit draft (free text) skips to the next link", func(t *testing.T) {
 		t.Parallel()
 

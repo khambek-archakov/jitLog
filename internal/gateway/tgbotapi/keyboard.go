@@ -6,6 +6,11 @@ import (
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
 )
 
+// toInlineKeyboard converts k, including an empty one — that's how a
+// message's keyboard gets removed. The struct is built directly rather
+// than through tgbotapi.NewInlineKeyboardMarkup because that constructor
+// turns "no rows" into a nil slice, which serializes as
+// {"inline_keyboard":null}; Telegram only accepts an array there.
 func toInlineKeyboard(k dto.Keyboard) tgbotapi.InlineKeyboardMarkup {
 	rows := make([][]tgbotapi.InlineKeyboardButton, 0, len(k))
 
@@ -23,5 +28,5 @@ func toInlineKeyboard(k dto.Keyboard) tgbotapi.InlineKeyboardMarkup {
 		rows = append(rows, buttons)
 	}
 
-	return tgbotapi.NewInlineKeyboardMarkup(rows...)
+	return tgbotapi.InlineKeyboardMarkup{InlineKeyboard: rows}
 }

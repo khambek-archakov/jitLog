@@ -465,7 +465,7 @@ func TestHandle(t *testing.T) {
 
 	const chatID, messageID int64 = 777, 555
 
-	u := &model.User{ID: userID, TelegramID: telegramID}
+	u := &model.User{ID: userID, TelegramID: telegramID, OnboardingStep: model.OnboardingStepCompleted}
 
 	t.Run("winback:hi removes the keyboard and shows the menu", func(t *testing.T) {
 		t.Parallel()
@@ -502,6 +502,27 @@ func TestHandle(t *testing.T) {
 		}
 
 		err := newUseCase(m, now).Handle(context.Background(), u, in)
+		assert.NoError(t, err)
+	})
+
+	t.Run("someone who never finished onboarding gets no menu — the router asks them the pending question", func(t *testing.T) {
+		t.Parallel()
+
+		ctrl := gomock.NewController(t)
+		m := newMocks(ctrl)
+
+		m.bot.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+		m.bot.EXPECT().RemoveKeyboard(gomock.Any(), chatID, int(messageID)).Return(nil)
+		m.users.EXPECT().SetWinbackDeclined(gomock.Any(), userID, now).Return(nil)
+		// No SendWithKeyboard call.
+
+		in := dto.Input{
+			ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1", CallbackData: "winback:off",
+		}
+
+		newcomer := &model.User{ID: userID, TelegramID: telegramID, OnboardingStep: model.OnboardingStepAwaitingAge}
+
+		err := newUseCase(m, now).Handle(context.Background(), newcomer, in)
 		assert.NoError(t, err)
 	})
 

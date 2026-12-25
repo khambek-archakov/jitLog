@@ -11,7 +11,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,6 +45,10 @@ const defaultCityDictionaryPath = "configs/ajp_cities.txt"
 const advisoryLockKey = 725010001
 
 const requestTimeout = 15 * time.Second
+
+// telegramTimeout bounds every request to Telegram — see
+// tgbotapigateway.NewHTTPClient.
+const telegramTimeout = 45 * time.Second
 
 func main() {
 	os.Exit(run())
@@ -137,13 +140,13 @@ func run() int {
 		}
 	}()
 
-	bot, err := tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, &http.Client{Timeout: 45 * time.Second})
+	bot, err := tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, tgbotapigateway.NewHTTPClient(telegramTimeout))
 	if err != nil {
 		logger.Error("failed to init telegram bot", "error", err)
 		return fail
 	}
 
-	gateway := tgbotapigateway.New(bot)
+	gateway := tgbotapigateway.New(bot, logger)
 	competitions := competitionrepo.New(db)
 
 	var importer *ajp.UseCase

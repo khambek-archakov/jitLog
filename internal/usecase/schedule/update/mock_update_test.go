@@ -180,16 +180,16 @@ func (mr *MockslotRepoMockRecorder) SetEditDraft(ctx, userID, slotID, field any)
 }
 
 // UpdateSlot mocks base method.
-func (m *MockslotRepo) UpdateSlot(ctx context.Context, id int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType, durationMinutes int16) (*model.ScheduleSlot, error) {
+func (m *MockslotRepo) UpdateSlot(ctx context.Context, id, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType, durationMinutes int16) (*model.ScheduleSlot, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateSlot", ctx, id, dayOfWeek, timeMinutes, trainingType, durationMinutes)
+	ret := m.ctrl.Call(m, "UpdateSlot", ctx, id, userID, dayOfWeek, timeMinutes, trainingType, durationMinutes)
 	ret0, _ := ret[0].(*model.ScheduleSlot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // UpdateSlot indicates an expected call of UpdateSlot.
-func (mr *MockslotRepoMockRecorder) UpdateSlot(ctx, id, dayOfWeek, timeMinutes, trainingType, durationMinutes any) *gomock.Call {
+func (mr *MockslotRepoMockRecorder) UpdateSlot(ctx, id, userID, dayOfWeek, timeMinutes, trainingType, durationMinutes any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateSlot", reflect.TypeOf((*MockslotRepo)(nil).UpdateSlot), ctx, id, dayOfWeek, timeMinutes, trainingType, durationMinutes)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateSlot", reflect.TypeOf((*MockslotRepo)(nil).UpdateSlot), ctx, id, userID, dayOfWeek, timeMinutes, trainingType, durationMinutes)
 }

@@ -17,9 +17,11 @@ type onboarding interface {
 
 // trainingCreate is what the chain needs from the "add a training" dialog.
 // Begin starts a fresh draft; Continue dispatches into an existing one.
+// Both need the full *model.User, not just the ID — "Сегодня" depends on
+// Timezone.
 type trainingCreate interface {
-	Begin(ctx context.Context, userID int64, in dto.Input) error
-	Continue(ctx context.Context, d *model.TrainingDraft, in dto.Input) error
+	Begin(ctx context.Context, u *model.User, in dto.Input) error
+	Continue(ctx context.Context, u *model.User, d *model.TrainingDraft, in dto.Input) error
 }
 
 // trainingInfo shows a single training's card (training:view:{id}).
@@ -36,9 +38,10 @@ type trainingHistory interface {
 // trainingUpdate edits a single field of an existing training
 // (training:edit:*). Handle covers every callback-driven step; Continue
 // only fires for the two fields whose value arrives as free text
-// (duration's "Другое" and notes), once a pending edit draft exists.
+// (duration's "Другое" and notes), once a pending edit draft exists. Handle
+// needs the full *model.User: its calendar ends at the user's own today.
 type trainingUpdate interface {
-	Handle(ctx context.Context, userID int64, in dto.Input) error
+	Handle(ctx context.Context, u *model.User, in dto.Input) error
 	Continue(ctx context.Context, d *model.TrainingEditDraft, in dto.Input) error
 }
 
@@ -98,24 +101,31 @@ type scheduleDelete interface {
 	Handle(ctx context.Context, userID int64, in dto.Input) error
 }
 
+// Every draft interface below also deletes: an abandoned dialog's draft is
+// dropped right in the chain (see abandons).
 type trainingDraft interface {
 	GetDraftByUserID(ctx context.Context, userID int64) (*model.TrainingDraft, error)
+	DeleteDraft(ctx context.Context, userID int64) error
 }
 
 type trainingEditDraft interface {
 	GetEditDraftByUserID(ctx context.Context, userID int64) (*model.TrainingEditDraft, error)
+	DeleteEditDraft(ctx context.Context, userID int64) error
 }
 
 type scheduleDraft interface {
 	GetDraftByUserID(ctx context.Context, userID int64) (*model.ScheduleDraft, error)
+	DeleteDraft(ctx context.Context, userID int64) error
 }
 
 type scheduleEditDraft interface {
 	GetEditDraftByUserID(ctx context.Context, userID int64) (*model.ScheduleEditDraft, error)
+	DeleteEditDraft(ctx context.Context, userID int64) error
 }
 
 type profileEditDraft interface {
 	GetEditDraftByUserID(ctx context.Context, userID int64) (*model.ProfileEditDraft, error)
+	DeleteEditDraft(ctx context.Context, userID int64) error
 }
 
 // competitionCreate is what the chain needs from the "add a tournament"
@@ -160,10 +170,12 @@ type competitionDelete interface {
 
 type competitionDraft interface {
 	GetDraftByUserID(ctx context.Context, userID int64) (*model.UserCompetitionDraft, error)
+	DeleteDraft(ctx context.Context, userID int64) error
 }
 
 type competitionEditDraft interface {
 	GetEditDraftByUserID(ctx context.Context, userID int64) (*model.UserCompetitionEditDraft, error)
+	DeleteEditDraft(ctx context.Context, userID int64) error
 }
 
 // competitionSubmit owns "📤 Предложить в каталог" (competition:submit:*).
@@ -181,6 +193,7 @@ type competitionModerate interface {
 
 type competitionMergeDraft interface {
 	GetMergeDraftByUserID(ctx context.Context, userID int64) (*model.CompetitionMergeDraft, error)
+	DeleteMergeDraft(ctx context.Context, userID int64) error
 }
 
 // catalogList shows the "🔎 Найти соревнование" screen (catalog:list, its pagination
@@ -203,6 +216,7 @@ type catalogAdd interface {
 
 type catalogCityDraft interface {
 	GetCityDraftByUserID(ctx context.Context, userID int64) (*model.CatalogCityDraft, error)
+	DeleteCityDraft(ctx context.Context, userID int64) error
 }
 
 // reminderDisable owns the "🔕 Отключить напоминания" button

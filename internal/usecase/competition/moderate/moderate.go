@@ -9,7 +9,9 @@ package moderate
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -25,9 +27,9 @@ const (
 )
 
 // callbackModeratePrefix is followed by "{id}:approve", "{id}:reject",
-// "{id}:dup" or "{id}:merge:{existingID}" for a single competition, or by
-// one of the three fixed "ajp:..." actions below for an automated
-// import's own batch/diff flow.
+// "{id}:dup", "{id}:dup_cancel" or "{id}:merge:{existingID}" for a single
+// competition, or by one of the three fixed "ajp:..." actions below for an
+// automated import's own batch/diff flow.
 const callbackModeratePrefix = "competition:moderate:"
 
 // callbackApproveAll and callbackReviewPrefix back an automated import's
@@ -57,10 +59,11 @@ type UseCase struct {
 	repo            repo
 	users           userRepo
 	adminTelegramID int64
+	logger          *slog.Logger
 }
 
-func New(bot sender, r repo, users userRepo, adminTelegramID int64) *UseCase {
-	return &UseCase{bot: bot, repo: r, users: users, adminTelegramID: adminTelegramID}
+func New(bot sender, r repo, users userRepo, adminTelegramID int64, logger *slog.Logger) *UseCase {
+	return &UseCase{bot: bot, repo: r, users: users, adminTelegramID: adminTelegramID, logger: logger}
 }
 
 // Handle dispatches every competition:moderate:* callback — Router only
@@ -108,6 +111,9 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 	case "dup":
 		return uc.beginDup(ctx, u, in, id)
 
+	case "dup_cancel":
+		return uc.cancelDup(ctx, u, in)
+
 	case "merge":
 		existingID, err := strconv.ParseInt(arg, 10, 64)
 		if err != nil {
@@ -123,8 +129,9 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 
 // Continue applies a free-text title search against the pending merge
 // draft — "🔗 Это дубль"'s own free-text step. It deliberately does not
-// delete the draft on a search (even a zero-result one) — only an actual
-// merge does — so the admin can retype and search again.
+// delete the draft on a search (even a zero-result one), so the admin can
+// retype and search again; picking a candidate, "❌ Отмена" or leaving for
+// any other screen ends the search.
 func (uc *UseCase) Continue(ctx context.Context, u *model.User, d *model.CompetitionMergeDraft, in dto.Input) error {
 	if !in.HasMessage {
 		return nil
@@ -132,7 +139,7 @@ func (uc *UseCase) Continue(ctx context.Context, u *model.User, d *model.Competi
 
 	term := strings.TrimSpace(in.Text)
 	if term == "" {
-		return uc.bot.Send(ctx, in.ChatID, "Напиши часть названия соревнования.")
+		return uc.bot.SendWithKeyboard(ctx, in.ChatID, "Напиши часть названия соревнования.", dupCancelKeyboard(d.PendingCompetitionID))
 	}
 
 	results, err := uc.repo.SearchCompetitionsByTitle(ctx, term, d.PendingCompetitionID, 10)
@@ -141,7 +148,9 @@ func (uc *UseCase) Continue(ctx context.Context, u *model.User, d *model.Competi
 	}
 
 	if len(results) == 0 {
-		return uc.bot.Send(ctx, in.ChatID, "Ничего не нашёл, попробуй другую часть названия.")
+		return uc.bot.SendWithKeyboard(
+			ctx, in.ChatID, "Ничего не нашёл, попробуй другую часть названия.", dupCancelKeyboard(d.PendingCompetitionID),
+		)
 	}
 
 	return uc.bot.SendWithKeyboard(ctx, in.ChatID, "Это один из них?", mergeCandidateKeyboard(d.PendingCompetitionID, results))
@@ -159,9 +168,7 @@ func (uc *UseCase) setStatus(
 		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, alreadyHandledText)
 	}
 
-	if err := uc.notifyOwners(ctx, id, notifyText); err != nil {
-		return err
-	}
+	uc.notifyOwners(ctx, id, notifyText)
 
 	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
 		return err
@@ -179,7 +186,30 @@ func (uc *UseCase) beginDup(ctx context.Context, u *model.User, in dto.Input, pe
 		return err
 	}
 
-	return uc.bot.Send(ctx, in.ChatID, "Напиши часть названия соревнования, с которым нужно объединить.")
+	return uc.bot.SendWithKeyboard(
+		ctx, in.ChatID, "Напиши часть названия соревнования, с которым нужно объединить.", dupCancelKeyboard(pendingID),
+	)
+}
+
+// cancelDup backs out of the title search. The submission itself stays
+// pending — its own message with the moderation buttons is still in the
+// chat.
+func (uc *UseCase) cancelDup(ctx context.Context, u *model.User, in dto.Input) error {
+	if err := uc.repo.DeleteMergeDraft(ctx, u.ID); err != nil {
+		return fmt.Errorf("delete competition merge draft: %w", err)
+	}
+
+	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
+		return err
+	}
+
+	return uc.bot.EditMessageWithKeyboard(ctx, in.ChatID, in.MessageID, "Поиск дубля отменён.", nil)
+}
+
+func dupCancelKeyboard(pendingID int64) dto.Keyboard {
+	return dto.Keyboard{
+		dto.Row(dto.Button{Label: "❌ Отмена", Data: fmt.Sprintf("%s%d:dup_cancel", callbackModeratePrefix, pendingID)}),
+	}
 }
 
 func (uc *UseCase) merge(ctx context.Context, u *model.User, in dto.Input, pendingID, existingID int64) error {
@@ -201,9 +231,7 @@ func (uc *UseCase) merge(ctx context.Context, u *model.User, in dto.Input, pendi
 		return fmt.Errorf("delete competition merge draft: %w", err)
 	}
 
-	if err := uc.notifyOwnersDirect(ctx, owners, "Это соревнование уже есть в каталоге, я добавил его к существующему."); err != nil {
-		return err
-	}
+	uc.notifyOwnersDirect(ctx, owners, "Это соревнование уже есть в каталоге, я добавил его к существующему.")
 
 	if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {
 		return err
@@ -212,28 +240,41 @@ func (uc *UseCase) merge(ctx context.Context, u *model.User, in dto.Input, pendi
 	return uc.bot.EditMessageWithKeyboard(ctx, in.ChatID, in.MessageID, "🔗 Объединено с существующим соревнованием.", nil)
 }
 
-func (uc *UseCase) notifyOwners(ctx context.Context, competitionID int64, text string) error {
+func (uc *UseCase) notifyOwners(ctx context.Context, competitionID int64, text string) {
 	owners, err := uc.repo.ListOwnersByCompetitionID(ctx, competitionID)
 	if err != nil {
-		return fmt.Errorf("list competition owners: %w", err)
+		uc.logger.Error("moderate: failed to list competition owners", "competition_id", competitionID, "error", err)
+		return
 	}
 
-	return uc.notifyOwnersDirect(ctx, owners, text)
+	uc.notifyOwnersDirect(ctx, owners, text)
 }
 
-func (uc *UseCase) notifyOwnersDirect(ctx context.Context, ownerIDs []int64, text string) error {
+// notifyOwnersDirect tells every owner about a decision that is already
+// saved. One owner being unreachable (most often they've blocked the bot)
+// is logged and skipped: it must neither cost the others their
+// notification nor make the admin's own action look failed.
+func (uc *UseCase) notifyOwnersDirect(ctx context.Context, ownerIDs []int64, text string) {
 	for _, ownerID := range ownerIDs {
-		owner, err := uc.users.GetByID(ctx, ownerID)
-		if err != nil {
-			return fmt.Errorf("get owner: %w", err)
-		}
+		err := uc.notifyOwner(ctx, ownerID, text)
 
-		if err := uc.bot.SendWithKeyboard(ctx, owner.TelegramID, text, competitionListKeyboard()); err != nil {
-			return err
+		switch {
+		case err == nil:
+		case errors.Is(err, model.ErrUserBlockedBot):
+			uc.logger.Info("moderate: owner blocked the bot, not notified", "user_id", ownerID)
+		default:
+			uc.logger.Error("moderate: failed to notify owner", "user_id", ownerID, "error", err)
 		}
 	}
+}
 
-	return nil
+func (uc *UseCase) notifyOwner(ctx context.Context, ownerID int64, text string) error {
+	owner, err := uc.users.GetByID(ctx, ownerID)
+	if err != nil {
+		return fmt.Errorf("get owner: %w", err)
+	}
+
+	return uc.bot.SendWithKeyboard(ctx, owner.TelegramID, text, competitionListKeyboard())
 }
 
 func competitionListKeyboard() dto.Keyboard {
@@ -365,8 +406,8 @@ func (uc *UseCase) handleDiff(ctx context.Context, in dto.Input) error {
 		return uc.bot.EditMessageWithKeyboard(ctx, in.ChatID, in.MessageID, "✅ Обновлено.", nil)
 
 	case "keep":
-		if err := uc.repo.DeleteImportDiff(ctx, id); err != nil {
-			return fmt.Errorf("delete competition import diff: %w", err)
+		if err := uc.repo.DismissImportDiff(ctx, id); err != nil {
+			return fmt.Errorf("dismiss competition import diff: %w", err)
 		}
 
 		if err := uc.bot.AnswerCallback(ctx, in.CallbackID); err != nil {

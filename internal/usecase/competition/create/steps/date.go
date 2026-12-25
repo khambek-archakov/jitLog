@@ -38,7 +38,7 @@ func (s *DateStep) Handle(ctx context.Context, u *model.User, d *model.UserCompe
 		return nil
 	}
 
-	date, ok := parseDate(strings.TrimSpace(in.Text))
+	date, ok := parseDate(strings.TrimSpace(in.Text), info.Today(u))
 	if !ok {
 		return s.bot.Send(ctx, in.ChatID, dateNotParsed)
 	}
@@ -60,9 +60,8 @@ func (s *DateStep) handleBack(ctx context.Context, d *model.UserCompetitionDraft
 	return s.bot.SendWithKeyboard(ctx, in.ChatID, titleQuestion, titleKeyboard())
 }
 
-// finish is the wizard's terminal step — it creates the real
-// user_competition row and clears the draft, rather than advancing to
-// another question. Every other field (city, link, end date, result) is
+// finish is the wizard's terminal step — it turns the draft into a real
+// user_competition row, rather than advancing to another question. Every other field (city, link, end date, result) is
 // deliberately not asked here — the confirmation card below offers them
 // as quick follow-up actions instead, keeping the create flow to exactly
 // two questions: title, date.
@@ -71,13 +70,9 @@ func (s *DateStep) finish(ctx context.Context, u *model.User, d *model.UserCompe
 		return fmt.Errorf("user competition draft %d has no title set", d.ID)
 	}
 
-	c, err := s.repo.CreateUserCompetition(ctx, d.UserID, *d.Title, date)
+	c, err := s.repo.CreateUserCompetitionFromDraft(ctx, d.UserID, *d.Title, date)
 	if err != nil {
 		return fmt.Errorf("create user competition: %w", err)
-	}
-
-	if err := s.repo.DeleteDraft(ctx, d.UserID); err != nil {
-		return fmt.Errorf("delete user competition draft: %w", err)
 	}
 
 	today := info.Today(u)
@@ -92,17 +87,19 @@ func dateKeyboard() dto.Keyboard {
 // parseDate accepts "02.01.2006" or bare "02.01" (current year assumed) —
 // never rolls a bare day.month back a year for looking "future", since
 // future tournament dates are the common case here, not a typo.
-func parseDate(text string) (time.Time, bool) {
-	if t, err := time.Parse("02.01.2006", text); err == nil {
+func parseDate(text string, today time.Time) (time.Time, bool) {
+	const layout = "02.01.2006"
+
+	if t, err := time.Parse(layout, text); err == nil {
 		return t, true
 	}
 
-	t, err := time.Parse("02.01", text)
+	t, err := time.Parse(layout, fmt.Sprintf("%s.%d", text, today.Year()))
 	if err != nil {
 		return time.Time{}, false
 	}
 
-	return t.AddDate(time.Now().Year(), 0, 0), true
+	return t, true
 }
 
 func confirmationText(c *model.UserCompetition, today time.Time) string {

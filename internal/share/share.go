@@ -23,13 +23,6 @@ const (
 	// side margins, narrowing every block (and the name's own available
 	// width, and the bar/legend) well past what the reference shows.
 	marginX = 48.0
-	// marginTop/marginBottom carve out Instagram/Telegram's own story UI
-	// safe zone — their own chrome covers the top ~270px and bottom
-	// ~384px of a published 1080×1920 story, hence 135/192 here (half of
-	// that, this space being drawn at outputScale=2). Content must stay
-	// within final y ∈ [270, 1536] — see TestContentStaysInSafeZone.
-	marginTop    = 135.0
-	marginBottom = 192.0
 )
 
 var (

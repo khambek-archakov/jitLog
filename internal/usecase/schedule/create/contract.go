@@ -18,13 +18,13 @@ type sender interface {
 
 // draftRepo is the union of what UseCase needs directly (CreateDraft,
 // DeleteDraft) and what it hands down to steps.NewDay/NewTime/NewType
-// (UpdateDraft, CreateSlot) — the same repo value flows through both, so
+// (UpdateDraft, CreateSlotFromDraft) — the same repo value flows through both, so
 // its interface here has to satisfy steps' own (separately declared)
 // draftRepo too.
 type draftRepo interface {
 	CreateDraft(ctx context.Context, userID int64) (*model.ScheduleDraft, error)
 	UpdateDraft(ctx context.Context, d *model.ScheduleDraft) error
-	CreateSlot(
+	CreateSlotFromDraft(
 		ctx context.Context, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType,
 	) (*model.ScheduleSlot, error)
 	DeleteDraft(ctx context.Context, userID int64) error

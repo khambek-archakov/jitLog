@@ -44,14 +44,15 @@ func Text(year int, month time.Month) string {
 // outside the month and days after today are rendered as blank,
 // unclickable cells so the grid stays aligned. Picking a training date in
 // the future is never allowed, so › is disabled once the current month is
-// already shown.
-func Keyboard(year int, month time.Month, cb Callbacks) dto.Keyboard {
+// already shown. today is the user's own current date (see
+// usertime.Today), not the server's.
+func Keyboard(year int, month time.Month, today time.Time, cb Callbacks) dto.Keyboard {
 	keyboard := dto.Keyboard{
-		navRow(year, month, cb),
+		navRow(year, month, today, cb),
 		weekdayRow(cb.Noop),
 	}
 
-	keyboard = append(keyboard, dayRows(year, month, time.Now(), cb)...)
+	keyboard = append(keyboard, dayRows(year, month, today, cb)...)
 
 	if cb.Cancel != "" {
 		keyboard = append(keyboard, dto.Row(dto.Button{Label: "Отмена", Data: cb.Cancel}))
@@ -60,11 +61,11 @@ func Keyboard(year int, month time.Month, cb Callbacks) dto.Keyboard {
 	return keyboard
 }
 
-func navRow(year int, month time.Month, cb Callbacks) []dto.Button {
+func navRow(year int, month time.Month, today time.Time, cb Callbacks) []dto.Button {
 	prevYear, prevMonth := AddMonths(year, month, -1)
 
 	nextData := cb.Noop
-	if year*12+int(month) < time.Now().Year()*12+int(time.Now().Month()) {
+	if year*12+int(month) < today.Year()*12+int(today.Month()) {
 		nextYear, nextMonth := AddMonths(year, month, 1)
 		nextData = monthCallback(cb.MonthPrefix, nextYear, nextMonth)
 	}
@@ -88,12 +89,11 @@ func weekdayRow(noop string) []dto.Button {
 	)
 }
 
-func dayRows(year int, month time.Month, now time.Time, cb Callbacks) [][]dto.Button {
+func dayRows(year int, month time.Month, today time.Time, cb Callbacks) [][]dto.Button {
 	first := time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
 	// time.Weekday: Sunday=0..Saturday=6 — shift so Monday=0..Sunday=6.
 	leading := (int(first.Weekday()) + 6) % 7
 	daysInMonth := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 
 	blank := dto.Button{Label: " ", Data: cb.Noop}
 

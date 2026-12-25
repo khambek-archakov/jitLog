@@ -18,5 +18,5 @@ type sender interface {
 
 type competitionRepo interface {
 	GetUserCompetition(ctx context.Context, id int64) (*model.UserCompetition, error)
-	DeleteUserCompetition(ctx context.Context, id int64) error
+	DeleteUserCompetition(ctx context.Context, id, userID int64) error
 }

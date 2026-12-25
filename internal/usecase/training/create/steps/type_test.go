@@ -47,6 +47,21 @@ func TestTypeStep_Handle(t *testing.T) {
 		},
 
 		{
+			name: "a text message gets the question again",
+			d:    &model.TrainingDraft{ID: 1, Step: model.TrainingDraftStepAwaitingType},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "gi"},
+			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, "Какой тип тренировки?", gomock.Any()).
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
+				assert.NoError(t, err)
+				assert.Equal(t, model.TrainingDraftStepAwaitingType, d.Step)
+			},
+		},
+
+		{
 			name: "unknown callback is just acknowledged",
 			d:    &model.TrainingDraft{ID: 1, Step: model.TrainingDraftStepAwaitingType},
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "junk"},
@@ -144,7 +159,7 @@ func TestTypeStep_Handle(t *testing.T) {
 
 			step := steps.NewType(mockSender, mockRepo)
 
-			err := step.Handle(context.Background(), tc.d, tc.in)
+			err := step.Handle(context.Background(), &model.User{ID: 42}, tc.d, tc.in)
 
 			tc.expected(t, tc.d, err)
 		})

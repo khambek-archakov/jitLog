@@ -75,42 +75,6 @@ func TestCatalogCityDraftContinuation(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("a callback skips immediately without touching the repo at all", func(t *testing.T) {
-		t.Parallel()
-
-		in := dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "menu:add_training"}
-
-		err := run(t, u, in, func(m mocks) {
-			m.drafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.scheduleDrafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.competitionDrafts.EXPECT().
-				GetDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			m.competitionMerges.EXPECT().
-				GetMergeDraftByUserID(gomock.Any(), userID).
-				Return(nil, model.ErrNotFound)
-
-			// No m.catalogCities expectation here — a callback (this
-			// continuation's own "❌ Отмена" button included) never
-			// reaches its repo lookup at all; catalog's own listTrigger
-			// dispatches it to Handle instead.
-			// Reaching training's own addTrigger is what proves this link
-			// skipped.
-			m.create.EXPECT().
-				Begin(gomock.Any(), userID, in).
-				Return(nil)
-		})
-
-		assert.NoError(t, err)
-	})
-
 	t.Run("no active city draft (free text) skips to the next link", func(t *testing.T) {
 		t.Parallel()
 

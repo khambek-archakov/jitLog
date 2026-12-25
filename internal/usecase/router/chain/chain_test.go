@@ -60,31 +60,62 @@ type mocks struct {
 	winback  *Mockwinback
 }
 
-// noActiveDrafts stubs every draft/continuation lookup to "none in
-// progress" — the shared setup every case reaching the callback-prefix
-// triggers needs. Only used with callback inputs, so the edit/city-draft
-// continuations (training's, schedule's, profile's, competition's own edit
-// draft, and catalog's city draft) are deliberately left out here — each
-// one now skips a callback immediately without touching its repo at all
-// (only a pending draft's own prompt understands free text, never a
-// button), leaving its "❌ Отмена" button for the domain's own
-// callback-prefix trigger to dispatch to Handle instead.
+// noActiveDrafts stubs every draft lookup to "none in progress" — the shared
+// setup every case reaching the callback-prefix triggers needs.
 func noActiveDrafts(m mocks, userID int64) {
-	m.drafts.EXPECT().
-		GetDraftByUserID(gomock.Any(), userID).
-		Return(nil, model.ErrNotFound)
+	noActiveDraftsExcept(m, userID, "")
+}
 
-	m.scheduleDrafts.EXPECT().
-		GetDraftByUserID(gomock.Any(), userID).
-		Return(nil, model.ErrNotFound)
+// noActiveDraftsExcept is noActiveDrafts leaving out one dialog, named the
+// way draftDialogs names it, for the caller to stub itself.
+func noActiveDraftsExcept(m mocks, userID int64, except string) {
+	for name, lookup := range draftLookups(m, userID) {
+		if name != except {
+			lookup()
+		}
+	}
+}
 
-	m.competitionDrafts.EXPECT().
-		GetDraftByUserID(gomock.Any(), userID).
-		Return(nil, model.ErrNotFound)
+// allowNoDrafts is noActiveDraftsExcept for a walk that stops at the one
+// open dialog: lookups of the dialogs after it never happen.
+func allowNoDrafts(m mocks, userID int64, except string) {
+	for name, lookup := range draftLookups(m, userID) {
+		if name != except {
+			lookup().AnyTimes()
+		}
+	}
+}
 
-	m.competitionMerges.EXPECT().
-		GetMergeDraftByUserID(gomock.Any(), userID).
-		Return(nil, model.ErrNotFound)
+func draftLookups(m mocks, userID int64) map[string]func() *gomock.Call {
+	return map[string]func() *gomock.Call{
+		"training": func() *gomock.Call {
+			return m.drafts.EXPECT().GetDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"training edit": func() *gomock.Call {
+			return m.edits.EXPECT().GetEditDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"schedule": func() *gomock.Call {
+			return m.scheduleDrafts.EXPECT().GetDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"schedule edit": func() *gomock.Call {
+			return m.scheduleEdits.EXPECT().GetEditDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"profile edit": func() *gomock.Call {
+			return m.profileEdits.EXPECT().GetEditDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"competition": func() *gomock.Call {
+			return m.competitionDrafts.EXPECT().GetDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"competition edit": func() *gomock.Call {
+			return m.competitionEdits.EXPECT().GetEditDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"merge": func() *gomock.Call {
+			return m.competitionMerges.EXPECT().GetMergeDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+		"catalog city": func() *gomock.Call {
+			return m.catalogCities.EXPECT().GetCityDraftByUserID(gomock.Any(), userID).Return(nil, model.ErrNotFound)
+		},
+	}
 }
 
 // run builds a fresh mock set, lets prepare set expectations on it, then

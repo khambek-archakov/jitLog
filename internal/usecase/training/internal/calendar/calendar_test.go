@@ -19,6 +19,8 @@ func TestText(t *testing.T) {
 func TestKeyboard(t *testing.T) {
 	t.Parallel()
 
+	today := time.Date(2026, time.March, 15, 0, 0, 0, 0, time.UTC)
+
 	cb := calendar.Callbacks{
 		MonthPrefix: "cal:",
 		DayPrefix:   "pick:",
@@ -29,7 +31,7 @@ func TestKeyboard(t *testing.T) {
 	t.Run("a fully past month renders every day as pickable", func(t *testing.T) {
 		t.Parallel()
 
-		kb := calendar.Keyboard(2020, time.January, cb)
+		kb := calendar.Keyboard(2020, time.January, today, cb)
 
 		require.GreaterOrEqual(t, len(kb), 4)
 		require.Len(t, kb[0], 3)
@@ -57,8 +59,7 @@ func TestKeyboard(t *testing.T) {
 	t.Run("the current month disables paging forward and blanks future days", func(t *testing.T) {
 		t.Parallel()
 
-		now := time.Now()
-		kb := calendar.Keyboard(now.Year(), now.Month(), cb)
+		kb := calendar.Keyboard(2026, time.March, today, cb)
 
 		assert.Equal(t, "noop", kb[0][2].Data)
 
@@ -69,18 +70,14 @@ func TestKeyboard(t *testing.T) {
 			}
 		}
 
-		tomorrow := now.AddDate(0, 0, 1)
-		if tomorrow.Month() == now.Month() {
-			assert.False(t, found["pick:"+tomorrow.Format("2006-01-02")])
-		}
-
-		assert.True(t, found["pick:"+now.Format("2006-01-02")])
+		assert.True(t, found["pick:2026-03-15"])
+		assert.False(t, found["pick:2026-03-16"])
 	})
 
 	t.Run("no cancel row when Cancel is empty", func(t *testing.T) {
 		t.Parallel()
 
-		kb := calendar.Keyboard(2020, time.January, calendar.Callbacks{
+		kb := calendar.Keyboard(2020, time.January, today, calendar.Callbacks{
 			MonthPrefix: "cal:", DayPrefix: "pick:", Noop: "noop",
 		})
 

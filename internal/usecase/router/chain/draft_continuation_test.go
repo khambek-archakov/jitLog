@@ -30,7 +30,7 @@ func TestDraftContinuation(t *testing.T) {
 				Return(draft, nil)
 
 			m.create.EXPECT().
-				Continue(gomock.Any(), draft, in).
+				Continue(gomock.Any(), u, draft, in).
 				Return(nil)
 		})
 

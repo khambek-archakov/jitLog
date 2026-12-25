@@ -3,6 +3,7 @@ package steps_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -67,6 +68,21 @@ func TestNameStep_Handle(t *testing.T) {
 			},
 			expected: func(t assert.TestingT, u *model.User, err error) {
 				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "a name too long for the profile and the share card is re-asked",
+			u:    &model.User{ID: 1},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: strings.Repeat("я", 65)},
+			prepare: func(user *Mockuser, sender *Mocksender) {
+				sender.EXPECT().
+					Send(gomock.Any(), chatID, "Слишком длинно 🤔\nНапиши имя покороче — максимум 64 символа.").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, u *model.User, err error) {
+				assert.NoError(t, err)
+				assert.Nil(t, u.Name)
 			},
 		},
 

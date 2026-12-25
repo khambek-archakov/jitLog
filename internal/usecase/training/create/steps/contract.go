@@ -24,16 +24,14 @@ type sender interface {
 // start/steps' user interface.
 type draftRepo interface {
 	UpdateDraft(ctx context.Context, d *model.TrainingDraft) error
-	CreateTraining(
+	CreateTrainingFromDraft(
 		ctx context.Context,
 		userID int64,
 		date time.Time,
 		trainingType model.TrainingType,
 		durationMinutes int32,
-		notes *string,
 	) (*model.Training, error)
 	// CountTrainings backs the milestone congratulation in
 	// DurationStep.finish — see info.ConfirmationText.
 	CountTrainings(ctx context.Context, userID int64) (int, error)
-	DeleteDraft(ctx context.Context, userID int64) error
 }

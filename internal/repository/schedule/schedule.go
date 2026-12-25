@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/khambek-archakov/jitLog/internal/model"
+	"github.com/khambek-archakov/jitLog/internal/repository/tx"
 )
 
 type Repository struct {
@@ -72,12 +73,37 @@ func (r *Repository) UpdateDraft(ctx context.Context, d *model.ScheduleDraft) er
 func (r *Repository) DeleteDraft(ctx context.Context, userID int64) error {
 	const query = `delete from schedule_draft where user_id = $1`
 
-	_, err := r.db.Exec(ctx, query, userID)
+	_, err := tx.QuerierFromContext(ctx, r.db).Exec(ctx, query, userID)
 	if err != nil {
 		return fmt.Errorf("delete schedule draft: %w", err)
 	}
 
 	return nil
+}
+
+// CreateSlotFromDraft is the create wizard's last step: it inserts the slot
+// and drops the user's draft in one transaction — see
+// training.CreateTrainingFromDraft for why.
+func (r *Repository) CreateSlotFromDraft(
+	ctx context.Context, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType,
+) (*model.ScheduleSlot, error) {
+	var s *model.ScheduleSlot
+
+	err := tx.WithTx(ctx, r.db, func(ctx context.Context) error {
+		var err error
+
+		s, err = r.CreateSlot(ctx, userID, dayOfWeek, timeMinutes, trainingType)
+		if err != nil {
+			return err
+		}
+
+		return r.DeleteDraft(ctx, userID)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return s, nil
 }
 
 func (r *Repository) CreateSlot(
@@ -89,7 +115,10 @@ func (r *Repository) CreateSlot(
 		returning id, user_id, day_of_week, time_minutes, training_type, duration_min, created_at
 	`
 
-	s, err := scanSlot(r.db.QueryRow(ctx, query, userID, dayOfWeek, timeMinutes, trainingTypeToDB(trainingType)))
+	s, err := scanSlot(
+		tx.QuerierFromContext(ctx, r.db).
+			QueryRow(ctx, query, userID, dayOfWeek, timeMinutes, trainingTypeToDB(trainingType)),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create schedule slot: %w", err)
 	}
@@ -149,18 +178,21 @@ func (r *Repository) GetSlot(ctx context.Context, id int64) (*model.ScheduleSlot
 	return s, nil
 }
 
+// UpdateSlot only ever touches userID's own slot — anyone else's id is
+// model.ErrNotFound.
 func (r *Repository) UpdateSlot(
-	ctx context.Context, id int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType, durationMinutes int16,
+	ctx context.Context, id, userID int64, dayOfWeek, timeMinutes int16, trainingType model.TrainingType,
+	durationMinutes int16,
 ) (*model.ScheduleSlot, error) {
 	const query = `
 		update schedule_slot
-		set day_of_week = $2, time_minutes = $3, training_type = $4, duration_min = $5
-		where id = $1
+		set day_of_week = $3, time_minutes = $4, training_type = $5, duration_min = $6
+		where id = $1 and user_id = $2
 		returning id, user_id, day_of_week, time_minutes, training_type, duration_min, created_at
 	`
 
 	s, err := scanSlot(
-		r.db.QueryRow(ctx, query, id, dayOfWeek, timeMinutes, trainingTypeToDB(trainingType), durationMinutes),
+		r.db.QueryRow(ctx, query, id, userID, dayOfWeek, timeMinutes, trainingTypeToDB(trainingType), durationMinutes),
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, model.ErrNotFound
@@ -172,10 +204,10 @@ func (r *Repository) UpdateSlot(
 	return s, nil
 }
 
-func (r *Repository) DeleteSlot(ctx context.Context, id int64) error {
-	const query = `delete from schedule_slot where id = $1`
+func (r *Repository) DeleteSlot(ctx context.Context, id, userID int64) error {
+	const query = `delete from schedule_slot where id = $1 and user_id = $2`
 
-	_, err := r.db.Exec(ctx, query, id)
+	_, err := r.db.Exec(ctx, query, id, userID)
 	if err != nil {
 		return fmt.Errorf("delete schedule slot: %w", err)
 	}

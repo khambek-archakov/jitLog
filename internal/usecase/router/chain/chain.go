@@ -8,9 +8,9 @@
 // exported entry point Router needs — the list's own shape (which link
 // comes first, which comes last) is an internal detail Router never has to
 // know about. defaultOrder is the single place that knows the correct order
-// (the onboarding gate first, active-draft continuations before every
-// trigger, the raw onboarding dependency itself last as the catch-all
-// fallback). training/schedule/competition still live in their own
+// (winback's buttons and the onboarding gate up front, active-draft
+// continuations before every other trigger, the raw onboarding dependency
+// itself last as the catch-all fallback). training/schedule/competition still live in their own
 // sub-packages (router/chain/training, router/chain/schedule,
 // router/chain/competition) — each is a real, growing feature domain with
 // its own internal step ordering worth protecting behind a package
@@ -91,18 +91,21 @@ func New(d Dependencies) *Chain {
 	return &Chain{d: d}
 }
 
-// defaultOrder returns the chain in its one correct order. Only three
-// relationships actually matter here — onboardingGate first, the raw
-// onboarding dependency itself last (as the fallback — onboarding's own
-// Handle already satisfies Handler, no wrapper needed), continuations
-// before every trigger — everything else (the relative order of
-// training/schedule/stats/profile) is free, since their callback prefixes
-// never overlap. Unexported: nothing outside Handle needs this list's own
-// shape, Router included.
+// defaultOrder returns the chain in its one correct order. Only four
+// relationships actually matter here — winbackTrigger ahead of
+// onboardingGate (the nudge also goes to people who never finished
+// onboarding, and its buttons have to work for them too), onboardingGate
+// ahead of everything else, the raw onboarding dependency itself last (as
+// the fallback — onboarding's own Handle already satisfies Handler, no
+// wrapper needed), continuations before every other trigger — everything
+// else (the relative order of training/schedule/stats/profile) is free,
+// since their callback prefixes never overlap. Unexported: nothing outside
+// Handle needs this list's own shape, Router included.
 func (c *Chain) defaultOrder() []Handler {
 	d := c.d
 
 	return []Handler{
+		&winbackTrigger{winback: d.Winback, onboarding: d.Onboarding},
 		&onboardingGate{onboarding: d.Onboarding},
 		continuations(d),
 		training.New(d.TrainingCreate, d.TrainingInfo, d.TrainingHistory, d.TrainingUpdate, d.TrainingDelete),
@@ -118,7 +121,6 @@ func (c *Chain) defaultOrder() []Handler {
 		&profileTrigger{profile: d.Profile},
 		&reminderTrigger{reminder: d.ReminderDisable},
 		&recTrigger{reminder: d.ReminderDisable},
-		&winbackTrigger{winback: d.Winback},
 		d.Onboarding,
 	}
 }

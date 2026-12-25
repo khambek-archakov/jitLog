@@ -85,7 +85,7 @@ func (uc *UseCase) confirm(ctx context.Context, u *model.User, in dto.Input) err
 		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, notFoundText)
 	}
 
-	if err := uc.repo.DeleteUserCompetition(ctx, id); err != nil {
+	if err := uc.repo.DeleteUserCompetition(ctx, id, u.ID); err != nil {
 		return fmt.Errorf("delete user competition: %w", err)
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
@@ -12,7 +13,13 @@ import (
 const (
 	greetingText = "Привет! Я JitLog — бот для бразильского джиу-джитсу 🥋\nКак тебя зовут?"
 	askNameAgain = "Как тебя зовут?"
+	nameTooLong  = "Слишком длинно 🤔\nНапиши имя покороче — максимум 64 символа."
 )
+
+// maxNameLength matches Telegram's own limit for a first name. The name
+// goes into the profile screen and onto the share card, neither of which
+// can fit an arbitrarily long one.
+const maxNameLength = 64
 
 type NameStep struct {
 	bot  sender
@@ -35,6 +42,9 @@ func (s *NameStep) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 	name := strings.TrimSpace(in.Text)
 	if name == "" {
 		return s.bot.Send(ctx, in.ChatID, askNameAgain)
+	}
+	if utf8.RuneCountInString(name) > maxNameLength {
+		return s.bot.Send(ctx, in.ChatID, nameTooLong)
 	}
 
 	u.Name = &name

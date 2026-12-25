@@ -11,22 +11,18 @@ import (
 )
 
 var (
-	logoImage           image.Image
-	sealImage           image.Image
-	seigaihaBottomImage image.Image
+	logoImage           = mustDecodeImage(shareassets.LogoPNG, "logo.png")
+	sealImage           = mustDecodeImage(shareassets.SealPNG, "seal.png")
+	seigaihaBottomImage = mustDecodeImage(shareassets.SeigaihaBottomPNG, "seigaiha_bottom.png")
 )
 
-func init() {
-	decode := func(data []byte, name string) image.Image {
-		img, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			panic(fmt.Errorf("decode embedded image %s: %w", name, err))
-		}
-
-		return img
+// mustDecodeImage panics on an image that doesn't decode: the files are
+// embedded at build time, so that can only be a broken build.
+func mustDecodeImage(data []byte, name string) image.Image {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		panic(fmt.Errorf("decode embedded image %s: %w", name, err))
 	}
 
-	logoImage = decode(shareassets.LogoPNG, "logo.png")
-	sealImage = decode(shareassets.SealPNG, "seal.png")
-	seigaihaBottomImage = decode(shareassets.SeigaihaBottomPNG, "seigaiha_bottom.png")
+	return img
 }

@@ -28,9 +28,9 @@ const (
 	dateNotParsed      = "Не получилось разобрать дату 🤔\nНапиши так: 15.11.2026 или 15.11"
 	endDateBeforeStart = "Дата окончания раньше даты начала 🤔\nНапиши дату не раньше начала соревнования."
 	startDateAfterEnd  = "Дата начала позже даты окончания 🤔\nНапиши дату не позже окончания соревнования."
-	cityNotParsed      = "Слишком длинно 🤔\nГород — максимум 80 символов."
+	cityNotParsed      = "Не получилось разобрать город 🤔\nНапиши его текстом, максимум 80 символов."
 	urlNotParsed       = "Не получилось разобрать ссылку 🤔\nНапиши так: https://example.com"
-	resultNotParsed    = "Слишком длинно 🤔\nРезультат — максимум 200 символов."
+	resultNotParsed    = "Не получилось разобрать результат 🤔\nНапиши его текстом, максимум 200 символов."
 )
 
 // callbackEditPrefix is followed by "{id}", "{id}:title", "{id}:date",
@@ -142,7 +142,7 @@ func (uc *UseCase) Continue(ctx context.Context, u *model.User, d *model.UserCom
 		return uc.finishEdit(ctx, u, in, d, title, c.Date, c.EndDate, c.City, c.URL, c.Result)
 
 	case model.UserCompetitionEditFieldDate:
-		date, ok := parseDate(strings.TrimSpace(in.Text))
+		date, ok := parseDate(strings.TrimSpace(in.Text), info.Today(u))
 		if !ok {
 			return uc.bot.Send(ctx, in.ChatID, dateNotParsed)
 		}
@@ -153,7 +153,7 @@ func (uc *UseCase) Continue(ctx context.Context, u *model.User, d *model.UserCom
 		return uc.finishEdit(ctx, u, in, d, c.Title, date, c.EndDate, c.City, c.URL, c.Result)
 
 	case model.UserCompetitionEditFieldEndDate:
-		endDate, ok := parseDate(strings.TrimSpace(in.Text))
+		endDate, ok := parseDate(strings.TrimSpace(in.Text), info.Today(u))
 		if !ok {
 			return uc.bot.Send(ctx, in.ChatID, dateNotParsed)
 		}
@@ -239,7 +239,9 @@ func (uc *UseCase) finishEdit(
 	ctx context.Context, u *model.User, in dto.Input, d *model.UserCompetitionEditDraft,
 	title string, date time.Time, endDate *time.Time, city, url, result *string,
 ) error {
-	updated, err := uc.repo.UpdateUserCompetition(ctx, d.UserCompetitionID, title, date, endDate, city, url, result)
+	updated, err := uc.repo.UpdateUserCompetition(
+		ctx, d.UserCompetitionID, d.UserID, title, date, endDate, city, url, result,
+	)
 	if err != nil {
 		return fmt.Errorf("update user competition: %w", err)
 	}
@@ -290,17 +292,15 @@ func parseTitle(text string) (string, bool) {
 	return title, true
 }
 
-// parseOptional trims text and accepts anything up to maxRunes — empty
-// clears the field (nil), matching how every other optional free-text
-// field in this repo treats a blank reply.
+// parseOptional trims text and accepts 1 to maxRunes characters. Telegram
+// never delivers an empty text message, so an empty text means the user
+// sent something else (a photo, a sticker) — that must not wipe the field.
 func parseOptional(text string, maxRunes int) (*string, bool) {
 	trimmed := strings.TrimSpace(text)
-	if utf8.RuneCountInString(trimmed) > maxRunes {
-		return nil, false
-	}
 
-	if trimmed == "" {
-		return nil, true
+	n := utf8.RuneCountInString(trimmed)
+	if n < 1 || n > maxRunes {
+		return nil, false
 	}
 
 	return &trimmed, true
@@ -310,15 +310,17 @@ func parseOptional(text string, maxRunes int) (*string, bool) {
 // unlike training's own date parser, it never rolls a bare day.month back
 // a year for looking "future", since future tournament dates are the
 // common case here, not a typo.
-func parseDate(text string) (time.Time, bool) {
-	if t, err := time.Parse("02.01.2006", text); err == nil {
+func parseDate(text string, today time.Time) (time.Time, bool) {
+	const layout = "02.01.2006"
+
+	if t, err := time.Parse(layout, text); err == nil {
 		return t, true
 	}
 
-	t, err := time.Parse("02.01", text)
+	t, err := time.Parse(layout, fmt.Sprintf("%s.%d", text, today.Year()))
 	if err != nil {
 		return time.Time{}, false
 	}
 
-	return t.AddDate(time.Now().Year(), 0, 0), true
+	return t, true
 }

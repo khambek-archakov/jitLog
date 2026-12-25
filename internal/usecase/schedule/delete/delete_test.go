@@ -117,7 +117,7 @@ func TestUseCase_Handle(t *testing.T) {
 			},
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
-				repo.EXPECT().DeleteSlot(gomock.Any(), int64(7)).Return(nil)
+				repo.EXPECT().DeleteSlot(gomock.Any(), int64(7), userID).Return(nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 
@@ -158,7 +158,7 @@ func TestUseCase_Handle(t *testing.T) {
 			},
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
-				repo.EXPECT().DeleteSlot(gomock.Any(), int64(7)).Return(errors.New("fail"))
+				repo.EXPECT().DeleteSlot(gomock.Any(), int64(7), userID).Return(errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.Error(t, err)

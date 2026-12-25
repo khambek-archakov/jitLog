@@ -13,6 +13,7 @@ import (
 	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/usecase/competition/create/steps"
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
+	"github.com/khambek-archakov/jitLog/internal/usecase/internal/usertime"
 )
 
 func TestDateStep_Handle(t *testing.T) {
@@ -21,6 +22,10 @@ func TestDateStep_Handle(t *testing.T) {
 	const chatID, userID int64 = 777, 42
 
 	title := "Moscow Open"
+
+	// Relative to now, never a fixed date: the confirmation card looks
+	// different once a tournament is in the past.
+	upcoming := usertime.Today(&model.User{ID: userID}).AddDate(0, 1, 0)
 	u := &model.User{ID: userID}
 
 	tests := []struct {
@@ -108,15 +113,13 @@ func TestDateStep_Handle(t *testing.T) {
 		{
 			name: "valid date with year finishes the wizard",
 			d:    &model.UserCompetitionDraft{ID: 1, UserID: userID, Title: &title},
-			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "20.11.2026"},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: upcoming.Format("02.01.2006")},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
-				want := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+				want := upcoming
 
 				repo.EXPECT().
-					CreateUserCompetition(gomock.Any(), userID, "Moscow Open", want).
+					CreateUserCompetitionFromDraft(gomock.Any(), userID, "Moscow Open", want).
 					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: want}, nil)
-
-				repo.EXPECT().DeleteDraft(gomock.Any(), userID).Return(nil)
 
 				sender.EXPECT().
 					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).
@@ -151,13 +154,11 @@ func TestDateStep_Handle(t *testing.T) {
 			d:    &model.UserCompetitionDraft{ID: 1, UserID: userID, Title: &title},
 			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "20.11"},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
-				want := time.Date(time.Now().Year(), 11, 20, 0, 0, 0, 0, time.UTC)
+				want := time.Date(usertime.Today(u).Year(), 11, 20, 0, 0, 0, 0, time.UTC)
 
 				repo.EXPECT().
-					CreateUserCompetition(gomock.Any(), userID, "Moscow Open", want).
+					CreateUserCompetitionFromDraft(gomock.Any(), userID, "Moscow Open", want).
 					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: want}, nil)
-
-				repo.EXPECT().DeleteDraft(gomock.Any(), userID).Return(nil)
 				sender.EXPECT().SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
@@ -168,10 +169,10 @@ func TestDateStep_Handle(t *testing.T) {
 		{
 			name: "failed to create",
 			d:    &model.UserCompetitionDraft{ID: 1, UserID: userID, Title: &title},
-			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "20.11.2026"},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: upcoming.Format("02.01.2006")},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
 				repo.EXPECT().
-					CreateUserCompetition(gomock.Any(), userID, "Moscow Open", gomock.Any()).
+					CreateUserCompetitionFromDraft(gomock.Any(), userID, "Moscow Open", gomock.Any()).
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
@@ -182,7 +183,7 @@ func TestDateStep_Handle(t *testing.T) {
 		{
 			name:    "no title set defensively errors instead of panicking",
 			d:       &model.UserCompetitionDraft{ID: 1, UserID: userID},
-			in:      dto.Input{ChatID: chatID, HasMessage: true, Text: "20.11.2026"},
+			in:      dto.Input{ChatID: chatID, HasMessage: true, Text: upcoming.Format("02.01.2006")},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo) {},
 			expected: func(t assert.TestingT, err error) {
 				assert.Error(t, err)

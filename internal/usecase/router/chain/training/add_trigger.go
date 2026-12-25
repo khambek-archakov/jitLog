@@ -20,5 +20,5 @@ func (h *addTrigger) Handle(ctx context.Context, u *model.User, in dto.Input) er
 		return model.ErrSkip
 	}
 
-	return h.create.Begin(ctx, u.ID, in)
+	return h.create.Begin(ctx, u, in)
 }

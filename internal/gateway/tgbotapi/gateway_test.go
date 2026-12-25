@@ -3,6 +3,7 @@ package tgbotapi_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func TestGateway_Send(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.Send(context.Background(), chatID, "hello")
 
@@ -163,7 +164,7 @@ func TestGateway_SendWithKeyboard(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.SendWithKeyboard(context.Background(), chatID, "pick one", keyboard)
 
@@ -230,7 +231,7 @@ func TestGateway_SendWithKeyboardReturningID(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			id, err := g.SendWithKeyboardReturningID(context.Background(), chatID, "pick one", keyboard)
 
@@ -295,7 +296,7 @@ func TestGateway_EditMessageWithKeyboard(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.EditMessageWithKeyboard(context.Background(), chatID, messageID, "new text", keyboard)
 
@@ -361,7 +362,7 @@ func TestGateway_EditMessageWithKeyboardMarkdown(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.EditMessageWithKeyboardMarkdown(context.Background(), chatID, messageID, "*bold*", keyboard)
 
@@ -445,7 +446,7 @@ func TestGateway_SendAnimationWithKeyboard(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.SendAnimationWithKeyboard(context.Background(), chatID, "file-id-123", "Привет!", keyboard)
 
@@ -516,7 +517,7 @@ func TestGateway_SendPhotoWithKeyboard(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.SendPhotoWithKeyboard(context.Background(), chatID, photo, "share.png", "Подпись", keyboard)
 
@@ -575,7 +576,7 @@ func TestGateway_SendUploadPhotoAction(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.SendUploadPhotoAction(context.Background(), chatID)
 
@@ -638,7 +639,7 @@ func TestGateway_RemoveKeyboard(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.RemoveKeyboard(context.Background(), chatID, messageID)
 
@@ -679,7 +680,7 @@ func TestGateway_AnswerCallback(t *testing.T) {
 		},
 
 		{
-			name:       "transport error",
+			name:       "transport error is logged, never returned — it must not abort the scenario",
 			callbackID: "cb-1",
 			prepare: func(transport *Mocktransport) {
 				transport.EXPECT().
@@ -687,7 +688,7 @@ func TestGateway_AnswerCallback(t *testing.T) {
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
-				assert.Error(t, err)
+				assert.NoError(t, err)
 			},
 		},
 	}
@@ -702,7 +703,7 @@ func TestGateway_AnswerCallback(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.AnswerCallback(context.Background(), tc.callbackID)
 
@@ -743,7 +744,7 @@ func TestGateway_AnswerCallbackWithText(t *testing.T) {
 		},
 
 		{
-			name:       "transport error",
+			name:       "transport error is logged, never returned — it must not abort the scenario",
 			callbackID: "cb-1",
 			prepare: func(transport *Mocktransport) {
 				transport.EXPECT().
@@ -751,7 +752,7 @@ func TestGateway_AnswerCallbackWithText(t *testing.T) {
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
-				assert.Error(t, err)
+				assert.NoError(t, err)
 			},
 		},
 	}
@@ -766,11 +767,50 @@ func TestGateway_AnswerCallbackWithText(t *testing.T) {
 
 			tc.prepare(mockTransport)
 
-			g := gateway.New(mockTransport)
+			g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 			err := g.AnswerCallbackWithText(context.Background(), tc.callbackID, "Скоро!")
 
 			tc.expected(t, err)
+		})
+	}
+}
+
+// A repeat tap on the button behind the current screen asks for an edit that
+// changes nothing. Telegram refuses it, but the user already sees the right
+// thing.
+func TestGateway_EditsTreatNotModifiedAsSuccess(t *testing.T) {
+	t.Parallel()
+
+	const notModified = "Bad Request: message is not modified: specified new message content and reply markup are exactly the same"
+
+	edits := map[string]func(g *gateway.Gateway) error{
+		"EditMessageWithKeyboard": func(g *gateway.Gateway) error {
+			return g.EditMessageWithKeyboard(context.Background(), chatID, 1, "text", nil)
+		},
+		"EditMessageWithKeyboardMarkdown": func(g *gateway.Gateway) error {
+			return g.EditMessageWithKeyboardMarkdown(context.Background(), chatID, 1, "text", nil)
+		},
+		"RemoveKeyboard": func(g *gateway.Gateway) error {
+			return g.RemoveKeyboard(context.Background(), chatID, 1)
+		},
+	}
+
+	for name, edit := range edits {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for message, wantErr := range map[string]bool{
+				notModified:                            false,
+				"Bad Request: message can't be edited": true,
+			} {
+				mockTransport := NewMocktransport(gomock.NewController(t))
+				mockTransport.EXPECT().Request(gomock.Any()).Return(nil, &tgbotapi.Error{Code: 400, Message: message})
+
+				err := edit(gateway.New(mockTransport, slog.New(slog.DiscardHandler)))
+
+				assert.Equal(t, wantErr, err != nil, message)
+			}
 		})
 	}
 }
@@ -799,7 +839,7 @@ func TestGateway_RespectsContext(t *testing.T) {
 				return &tgbotapi.APIResponse{}, nil
 			})
 
-		g := gateway.New(mockTransport)
+		g := gateway.New(mockTransport, slog.New(slog.DiscardHandler))
 
 		ctx, cancel := context.WithCancel(context.Background())
 

@@ -53,6 +53,9 @@ const (
 	// reminder — nudging someone who's already gone dark is pointless,
 	// and winback (internal/usecase/winback) owns that case instead.
 	inactivityThreshold = 14 * 24 * time.Hour
+
+	// userTimeout bounds one user's own check, sends included.
+	userTimeout = time.Minute
 )
 
 type UseCase struct {
@@ -88,10 +91,24 @@ func (uc *UseCase) Run(ctx context.Context) error {
 	}
 
 	for _, u := range users {
-		uc.processUser(ctx, u)
+		if ctx.Err() != nil {
+			return nil // shutting down — the next start picks up from here.
+		}
+
+		uc.runForUser(ctx, u)
 	}
 
 	return nil
+}
+
+// runForUser gives u's own check a context that a shutdown can't cancel
+// halfway: a reminder that has been sent must also get recorded in
+// reminder_log, or it would be sent again right after the restart.
+func (uc *UseCase) runForUser(ctx context.Context, u *model.User) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), userTimeout)
+	defer cancel()
+
+	uc.processUser(ctx, u)
 }
 
 func (uc *UseCase) processUser(ctx context.Context, u *model.User) {

@@ -137,17 +137,17 @@ func (m *MockslotRepo) EXPECT() *MockslotRepoMockRecorder {
 }
 
 // DeleteSlot mocks base method.
-func (m *MockslotRepo) DeleteSlot(ctx context.Context, id int64) error {
+func (m *MockslotRepo) DeleteSlot(ctx context.Context, id, userID int64) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteSlot", ctx, id)
+	ret := m.ctrl.Call(m, "DeleteSlot", ctx, id, userID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // DeleteSlot indicates an expected call of DeleteSlot.
-func (mr *MockslotRepoMockRecorder) DeleteSlot(ctx, id any) *gomock.Call {
+func (mr *MockslotRepoMockRecorder) DeleteSlot(ctx, id, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteSlot", reflect.TypeOf((*MockslotRepo)(nil).DeleteSlot), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteSlot", reflect.TypeOf((*MockslotRepo)(nil).DeleteSlot), ctx, id, userID)
 }
 
 // GetSlot mocks base method.

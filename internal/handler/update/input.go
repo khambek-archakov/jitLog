@@ -52,17 +52,16 @@ func chatID(update tgbotapi.Update) int64 {
 }
 
 // telegramID extracts the sender's id straight from the raw update — used
-// to pick this update's per-user serialization lock (see Handler.lockFor)
-// before NewInput's own fuller translation runs inside the recover-guarded
-// goroutine.
-func telegramID(update tgbotapi.Update) int64 {
-	if update.Message != nil {
-		return update.Message.From.ID
+// to pick which user's queue it belongs to (see Handler.enqueue). ok is
+// false for an update this bot has nothing to do with: neither a message
+// nor a callback, or one with no sender.
+func telegramID(update tgbotapi.Update) (int64, bool) {
+	switch {
+	case update.Message != nil && update.Message.From != nil:
+		return update.Message.From.ID, true
+	case update.CallbackQuery != nil && update.CallbackQuery.From != nil:
+		return update.CallbackQuery.From.ID, true
+	default:
+		return 0, false
 	}
-
-	if update.CallbackQuery != nil {
-		return update.CallbackQuery.From.ID
-	}
-
-	return 0
 }

@@ -31,7 +31,7 @@ type repo interface {
 	ListPendingUnauthored(ctx context.Context) ([]*model.Competition, error)
 	GetPrimarySourceURL(ctx context.Context, competitionID int64) (*string, error)
 	ApplyImportDiff(ctx context.Context, competitionID int64) (bool, error)
-	DeleteImportDiff(ctx context.Context, competitionID int64) error
+	DismissImportDiff(ctx context.Context, competitionID int64) error
 }
 
 // userRepo resolves a user_id (all we have from

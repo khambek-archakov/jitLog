@@ -145,7 +145,7 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(3), int16(19*60), model.TrainingTypeGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(3), int16(19*60), model.TrainingTypeGi, int16(90)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 3, TimeMinutes: 19 * 60, TrainingType: model.TrainingTypeGi}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -181,7 +181,7 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(3), int16(19*60), model.TrainingTypeGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(3), int16(19*60), model.TrainingTypeGi, int16(90)).
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
@@ -223,7 +223,7 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(21*60), model.TrainingTypeGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(21*60), model.TrainingTypeGi, int16(90)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 1, TimeMinutes: 21 * 60, TrainingType: model.TrainingTypeGi}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -361,7 +361,7 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(19*60), model.TrainingTypeGi, int16(120)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(19*60), model.TrainingTypeGi, int16(120)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 1, TimeMinutes: 19 * 60, TrainingType: model.TrainingTypeGi, DurationMinutes: 120}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -471,7 +471,7 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(19*60), model.TrainingTypeNoGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(19*60), model.TrainingTypeNoGi, int16(90)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 1, TimeMinutes: 19 * 60, TrainingType: model.TrainingTypeNoGi}, nil)
 
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
@@ -583,7 +583,7 @@ func TestUseCase_Continue(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(18*60+30), model.TrainingTypeGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(18*60+30), model.TrainingTypeGi, int16(90)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 1, TimeMinutes: 18*60 + 30, TrainingType: model.TrainingTypeGi}, nil)
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
 
@@ -612,7 +612,7 @@ func TestUseCase_Continue(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(18*60+30), model.TrainingTypeGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(18*60+30), model.TrainingTypeGi, int16(90)).
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {
@@ -626,7 +626,7 @@ func TestUseCase_Continue(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(18*60+30), model.TrainingTypeGi, int16(90)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(18*60+30), model.TrainingTypeGi, int16(90)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 1, TimeMinutes: 18*60 + 30, TrainingType: model.TrainingTypeGi}, nil)
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(errors.New("fail"))
 			},
@@ -676,7 +676,7 @@ func TestUseCase_Continue_DurationField(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *MockslotRepo) {
 				repo.EXPECT().GetSlot(gomock.Any(), int64(7)).Return(slot, nil)
 				repo.EXPECT().
-					UpdateSlot(gomock.Any(), int64(7), int16(1), int16(19*60), model.TrainingTypeGi, int16(75)).
+					UpdateSlot(gomock.Any(), int64(7), userID, int16(1), int16(19*60), model.TrainingTypeGi, int16(75)).
 					Return(&model.ScheduleSlot{ID: 7, UserID: userID, DayOfWeek: 1, TimeMinutes: 19 * 60, TrainingType: model.TrainingTypeGi, DurationMinutes: 75}, nil)
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
 

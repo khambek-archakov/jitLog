@@ -47,6 +47,12 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 		return fmt.Errorf("get competition: %w", err)
 	}
 
+	// The list only ever shows published entries, but a button outlives the
+	// screen it came from — and callback data can be forged.
+	if c.Status != model.CompetitionStatusPublished {
+		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, notFoundText)
+	}
+
 	url, err := uc.repo.GetPrimarySourceURL(ctx, c.ID)
 	if err != nil {
 		return fmt.Errorf("get primary competition source: %w", err)

@@ -22,6 +22,7 @@ type sender interface {
 // the same convention as training/create/steps' own draftRepo.
 type draftRepo interface {
 	UpdateDraft(ctx context.Context, d *model.UserCompetitionDraft) error
-	CreateUserCompetition(ctx context.Context, userID int64, title string, date time.Time) (*model.UserCompetition, error)
-	DeleteDraft(ctx context.Context, userID int64) error
+	CreateUserCompetitionFromDraft(
+		ctx context.Context, userID int64, title string, date time.Time,
+	) (*model.UserCompetition, error)
 }

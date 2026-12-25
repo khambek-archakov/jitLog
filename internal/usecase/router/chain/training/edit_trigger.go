@@ -21,5 +21,5 @@ func (h *editTrigger) Handle(ctx context.Context, u *model.User, in dto.Input) e
 		return model.ErrSkip
 	}
 
-	return h.update.Handle(ctx, u.ID, in)
+	return h.update.Handle(ctx, u, in)
 }

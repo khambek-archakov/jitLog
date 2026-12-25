@@ -21,7 +21,7 @@ type handler interface {
 // package's own copy of this interface (used by its draftContinuation)
 // also needs Continue, which this package never calls.
 type trainingCreate interface {
-	Begin(ctx context.Context, userID int64, in dto.Input) error
+	Begin(ctx context.Context, u *model.User, in dto.Input) error
 }
 
 // trainingInfo shows a single training's card (training:view:{id}).
@@ -39,7 +39,7 @@ type trainingHistory interface {
 // (training:edit:*). This package only ever drives it by callback, never
 // Continue — that's the parent chain package's own editDraftContinuation.
 type trainingUpdate interface {
-	Handle(ctx context.Context, userID int64, in dto.Input) error
+	Handle(ctx context.Context, u *model.User, in dto.Input) error
 }
 
 // trainingDelete owns training:delete:* (a confirm screen, then the

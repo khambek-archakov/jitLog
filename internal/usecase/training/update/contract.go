@@ -21,7 +21,7 @@ type trainingRepo interface {
 	GetTraining(ctx context.Context, id int64) (*model.Training, error)
 	UpdateTraining(
 		ctx context.Context,
-		id int64,
+		id, userID int64,
 		date time.Time,
 		trainingType model.TrainingType,
 		durationMinutes int32,

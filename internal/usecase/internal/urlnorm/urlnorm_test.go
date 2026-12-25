@@ -54,6 +54,16 @@ func TestNormalize(t *testing.T) {
 			ok:   true,
 		},
 		{
+			name: "a host without a dot is rejected — Telegram refuses it as a button link",
+			in:   "https://localhost/page",
+			ok:   false,
+		},
+		{
+			name: "a trailing dot alone doesn't make a domain",
+			in:   "https://localhost./page",
+			ok:   false,
+		},
+		{
 			name: "missing scheme is rejected",
 			in:   "example.com/page",
 			ok:   false,

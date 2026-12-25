@@ -1,6 +1,7 @@
 package tgbotapi
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,4 +36,17 @@ func TestToInlineKeyboard(t *testing.T) {
 	require.NotNil(t, link.URL)
 	assert.Equal(t, "https://example.com", *link.URL)
 	assert.Nil(t, link.CallbackData)
+}
+
+// Telegram rejects {"inline_keyboard":null} outright, which used to fail
+// every edit meant to remove a keyboard.
+func TestToInlineKeyboard_EmptySerializesAsArray(t *testing.T) {
+	t.Parallel()
+
+	for name, kb := range map[string]dto.Keyboard{"nil": nil, "no rows": {}} {
+		got, err := json.Marshal(toInlineKeyboard(kb))
+
+		require.NoError(t, err, name)
+		assert.JSONEq(t, `{"inline_keyboard":[]}`, string(got), name)
+	}
 }

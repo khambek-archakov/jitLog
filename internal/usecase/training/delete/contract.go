@@ -18,5 +18,5 @@ type sender interface {
 
 type trainingRepo interface {
 	GetTraining(ctx context.Context, id int64) (*model.Training, error)
-	DeleteTraining(ctx context.Context, id int64) error
+	DeleteTraining(ctx context.Context, id, userID int64) error
 }

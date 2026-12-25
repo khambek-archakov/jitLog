@@ -81,7 +81,7 @@ func (uc *UseCase) confirm(ctx context.Context, userID int64, in dto.Input) erro
 		return uc.bot.AnswerCallbackWithText(ctx, in.CallbackID, notFoundText)
 	}
 
-	if err := uc.repo.DeleteSlot(ctx, id); err != nil {
+	if err := uc.repo.DeleteSlot(ctx, id, userID); err != nil {
 		return fmt.Errorf("delete schedule slot: %w", err)
 	}
 

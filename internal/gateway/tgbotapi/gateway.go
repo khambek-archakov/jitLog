@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 
@@ -24,6 +26,12 @@ import (
 // ever deals with a transport-agnostic sentinel.
 const telegramForbidden = 403
 
+// telegramNotModified is part of the description Telegram sends (with a
+// plain 400, no code of its own) when an edit would leave the message
+// exactly as it already is — a repeat tap on the button that produced the
+// current screen.
+const telegramNotModified = "message is not modified"
+
 // classify turns a raw transport error into model.ErrUserBlockedBot when
 // it's Telegram reporting code 403, leaving every other error (network
 // failures, other API error codes) untouched.
@@ -36,13 +44,23 @@ func classify(err error) error {
 	return err
 }
 
-// Gateway wraps a transport for sending messages and answering callbacks.
-type Gateway struct {
-	bot transport
+// isNotModified reports whether err is Telegram refusing a no-op edit —
+// the message already shows what the caller wanted, so every edit method
+// below treats it as success.
+func isNotModified(err error) bool {
+	var tgErr *tgbotapi.Error
+
+	return errors.As(err, &tgErr) && strings.Contains(tgErr.Message, telegramNotModified)
 }
 
-func New(bot transport) *Gateway {
-	return &Gateway{bot: bot}
+// Gateway wraps a transport for sending messages and answering callbacks.
+type Gateway struct {
+	bot    transport
+	logger *slog.Logger
+}
+
+func New(bot transport, logger *slog.Logger) *Gateway {
+	return &Gateway{bot: bot, logger: logger}
 }
 
 // Send sends a plain text message.
@@ -100,7 +118,7 @@ func (g *Gateway) EditMessageWithKeyboard(
 	edit := tgbotapi.NewEditMessageTextAndMarkup(chatID, messageID, text, toInlineKeyboard(keyboard))
 
 	_, err := request(ctx, g.bot, edit)
-	if err != nil {
+	if err != nil && !isNotModified(err) {
 		return fmt.Errorf("edit message: %w", classify(err))
 	}
 
@@ -150,7 +168,7 @@ func (g *Gateway) EditMessageWithKeyboardMarkdown(
 	edit.ParseMode = tgbotapi.ModeMarkdownV2
 
 	_, err := request(ctx, g.bot, edit)
-	if err != nil {
+	if err != nil && !isNotModified(err) {
 		return fmt.Errorf("edit message: %w", classify(err))
 	}
 
@@ -179,10 +197,10 @@ func (g *Gateway) SendAnimationWithKeyboard(
 // the same whether messageID is a plain text message or a media message
 // with a caption, so this covers both.
 func (g *Gateway) RemoveKeyboard(ctx context.Context, chatID int64, messageID int) error {
-	edit := tgbotapi.NewEditMessageReplyMarkup(chatID, messageID, tgbotapi.NewInlineKeyboardMarkup())
+	edit := tgbotapi.NewEditMessageReplyMarkup(chatID, messageID, toInlineKeyboard(nil))
 
 	_, err := request(ctx, g.bot, edit)
-	if err != nil {
+	if err != nil && !isNotModified(err) {
 		return fmt.Errorf("remove keyboard: %w", classify(err))
 	}
 
@@ -191,13 +209,21 @@ func (g *Gateway) RemoveKeyboard(ctx context.Context, chatID int64, messageID in
 
 // AnswerCallback closes a pending callback query (stops the tap spinner)
 // with no visible feedback. A blank callbackID is a no-op, so callers don't
-// need to special-case updates that weren't callbacks.
+// need to special-case updates that weren't callbacks. Best-effort, see
+// AnswerCallbackWithText.
 func (g *Gateway) AnswerCallback(ctx context.Context, callbackID string) error {
 	return g.AnswerCallbackWithText(ctx, callbackID, "")
 }
 
 // AnswerCallbackWithText closes a pending callback query and shows the user
 // a short toast.
+//
+// A failure is only logged, never returned: Telegram accepts an answer for
+// a short time only, so after a restart or a slow query it routinely
+// replies "query is too old". By then the scenario has usually already
+// written its result to the database, and stopping there would leave the
+// user with no confirmation of something that did happen. If Telegram is
+// really unreachable, the message the scenario sends next reports it.
 func (g *Gateway) AnswerCallbackWithText(ctx context.Context, callbackID, text string) error {
 	if callbackID == "" {
 		return nil
@@ -205,7 +231,7 @@ func (g *Gateway) AnswerCallbackWithText(ctx context.Context, callbackID, text s
 
 	_, err := request(ctx, g.bot, tgbotapi.NewCallback(callbackID, text))
 	if err != nil {
-		return fmt.Errorf("answer callback: %w", err)
+		g.logger.Warn("failed to answer callback", "error", err)
 	}
 
 	return nil

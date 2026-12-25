@@ -27,6 +27,7 @@ type repo interface {
 		ctx context.Context, title string, date time.Time, endDate *time.Time, city *string,
 	) (*model.Competition, error)
 	AddCompetitionSource(ctx context.Context, competitionID int64, url string, isPrimary bool) error
+	GetImportDiff(ctx context.Context, competitionID int64) (*model.CompetitionImportDiff, error)
 	CreateImportDiff(
 		ctx context.Context, competitionID int64, proposedDate time.Time, proposedEndDate *time.Time, proposedCity *string,
 	) error

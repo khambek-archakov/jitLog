@@ -3,6 +3,7 @@ package moderate_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -150,7 +151,56 @@ func TestUseCase_Handle(t *testing.T) {
 			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
 				repo.EXPECT().SetMergeDraft(gomock.Any(), int64(1), int64(55)).Return(nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
-				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), dto.Keyboard{
+						dto.Row(dto.Button{Label: "❌ Отмена", Data: "competition:moderate:55:dup_cancel"}),
+					}).
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "cancelling the duplicate search drops the draft",
+			u:    adminUser(),
+			in: dto.Input{
+				ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1",
+				CallbackData: "competition:moderate:55:dup_cancel",
+			},
+			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
+				repo.EXPECT().DeleteMergeDraft(gomock.Any(), int64(1)).Return(nil)
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+				sender.EXPECT().
+					EditMessageWithKeyboard(gomock.Any(), chatID, int(messageID), "Поиск дубля отменён.", gomock.Nil()).
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
+			name: "an owner who blocked the bot doesn't stop the others or the admin's own reply",
+			u:    adminUser(),
+			in: dto.Input{
+				ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1",
+				CallbackData: "competition:moderate:55:approve",
+			},
+			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
+				repo.EXPECT().SetCompetitionStatus(gomock.Any(), int64(55), model.CompetitionStatusPublished).Return(true, nil)
+				repo.EXPECT().ListOwnersByCompetitionID(gomock.Any(), int64(55)).Return([]int64{10, 11, 12}, nil)
+
+				users.EXPECT().GetByID(gomock.Any(), int64(10)).Return(&model.User{ID: 10, TelegramID: 100}, nil)
+				users.EXPECT().GetByID(gomock.Any(), int64(11)).Return(nil, errors.New("fail"))
+				users.EXPECT().GetByID(gomock.Any(), int64(12)).Return(&model.User{ID: 12, TelegramID: 120}, nil)
+
+				sender.EXPECT().SendWithKeyboard(gomock.Any(), int64(100), gomock.Any(), gomock.Any()).Return(model.ErrUserBlockedBot)
+				sender.EXPECT().SendWithKeyboard(gomock.Any(), int64(120), gomock.Any(), gomock.Any()).Return(nil)
+
+				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
+				sender.EXPECT().EditMessageWithKeyboard(gomock.Any(), chatID, int(messageID), "✅ Одобрено.", gomock.Any()).Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)
@@ -336,14 +386,14 @@ func TestUseCase_Handle(t *testing.T) {
 		},
 
 		{
-			name: "diff keep just deletes the proposal",
+			name: "diff keep remembers the answer",
 			u:    adminUser(),
 			in: dto.Input{
 				ChatID: chatID, MessageID: int(messageID), HasCallback: true, CallbackID: "cb-1",
 				CallbackData: "competition:moderate:ajp:diff:70:keep",
 			},
 			prepare: func(sender *Mocksender, repo *Mockrepo, users *MockuserRepo) {
-				repo.EXPECT().DeleteImportDiff(gomock.Any(), int64(70)).Return(nil)
+				repo.EXPECT().DismissImportDiff(gomock.Any(), int64(70)).Return(nil)
 				sender.EXPECT().AnswerCallback(gomock.Any(), "cb-1").Return(nil)
 				sender.EXPECT().
 					EditMessageWithKeyboard(gomock.Any(), chatID, int(messageID), "Оставлено как есть.", gomock.Any()).
@@ -367,7 +417,7 @@ func TestUseCase_Handle(t *testing.T) {
 
 			tc.prepare(mockSender, mockRepo, mockUsers)
 
-			uc := moderate.New(mockSender, mockRepo, mockUsers, adminTelegramID)
+			uc := moderate.New(mockSender, mockRepo, mockUsers, adminTelegramID, slog.New(slog.DiscardHandler))
 
 			err := uc.Handle(context.Background(), tc.u, tc.in)
 
@@ -401,7 +451,11 @@ func TestUseCase_Continue(t *testing.T) {
 			name: "blank term is re-asked",
 			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "   "},
 			prepare: func(sender *Mocksender, repo *Mockrepo) {
-				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), dto.Keyboard{
+						dto.Row(dto.Button{Label: "❌ Отмена", Data: "competition:moderate:55:dup_cancel"}),
+					}).
+					Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)
@@ -413,7 +467,11 @@ func TestUseCase_Continue(t *testing.T) {
 			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "nonexistent"},
 			prepare: func(sender *Mocksender, repo *Mockrepo) {
 				repo.EXPECT().SearchCompetitionsByTitle(gomock.Any(), "nonexistent", int64(55), 10).Return(nil, nil)
-				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), dto.Keyboard{
+						dto.Row(dto.Button{Label: "❌ Отмена", Data: "competition:moderate:55:dup_cancel"}),
+					}).
+					Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)
@@ -432,8 +490,9 @@ func TestUseCase_Continue(t *testing.T) {
 				sender.EXPECT().
 					SendWithKeyboard(gomock.Any(), chatID, "Это один из них?", gomock.Any()).
 					DoAndReturn(func(_ context.Context, _ int64, _ string, kb dto.Keyboard) error {
-						require.Len(t, kb, 1)
+						require.Len(t, kb, 2)
 						assert.Equal(t, "competition:moderate:55:merge:60", kb[0][0].Data)
+						assert.Equal(t, "competition:moderate:55:dup_cancel", kb[1][0].Data)
 
 						return nil
 					})
@@ -467,7 +526,7 @@ func TestUseCase_Continue(t *testing.T) {
 
 			tc.prepare(mockSender, mockRepo)
 
-			uc := moderate.New(mockSender, mockRepo, mockUsers, adminTelegramID)
+			uc := moderate.New(mockSender, mockRepo, mockUsers, adminTelegramID, slog.New(slog.DiscardHandler))
 
 			err := uc.Continue(context.Background(), u, draft, tc.in)
 

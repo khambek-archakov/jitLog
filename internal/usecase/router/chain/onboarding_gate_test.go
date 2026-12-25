@@ -44,7 +44,7 @@ func TestOnboardingGate(t *testing.T) {
 				Return(&model.TrainingDraft{ID: 1, UserID: userID}, nil)
 
 			m.create.EXPECT().
-				Continue(gomock.Any(), gomock.Any(), gomock.Any()).
+				Continue(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(nil)
 		})
 

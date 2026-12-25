@@ -12,6 +12,7 @@ import (
 
 	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
+	"github.com/khambek-archakov/jitLog/internal/usecase/internal/usertime"
 	"github.com/khambek-archakov/jitLog/internal/usecase/training/create/steps"
 )
 
@@ -30,6 +31,13 @@ func TestDateStep_Handle(t *testing.T) {
 
 	const chatID int64 = 777
 	const messageID = 555
+
+	// UTC+14 — the furthest-ahead zone there is, so for most of the day its
+	// date differs from the machine's own. A step that read the server
+	// clock instead of the user's would fail here.
+	timezone := "Pacific/Kiritimati"
+	u := &model.User{ID: 42, Timezone: &timezone}
+	today := usertime.Today(u)
 
 	tests := []struct {
 		name    string
@@ -111,7 +119,7 @@ func TestDateStep_Handle(t *testing.T) {
 			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
 				assert.NoError(t, err)
 				assert.NotNil(t, d.Date)
-				assert.Equal(t, time.Now().Format("2006-01-02"), d.Date.Format("2006-01-02"))
+				assert.Equal(t, today.Format("2006-01-02"), d.Date.Format("2006-01-02"))
 				assert.Equal(t, model.TrainingDraftStepAwaitingType, d.Step)
 			},
 		},
@@ -136,7 +144,7 @@ func TestDateStep_Handle(t *testing.T) {
 			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
 				assert.NoError(t, err)
 				assert.NotNil(t, d.Date)
-				assert.Equal(t, time.Now().AddDate(0, 0, -1).Format("2006-01-02"), d.Date.Format("2006-01-02"))
+				assert.Equal(t, today.AddDate(0, 0, -1).Format("2006-01-02"), d.Date.Format("2006-01-02"))
 				assert.Equal(t, model.TrainingDraftStepAwaitingType, d.Step)
 			},
 		},
@@ -153,6 +161,75 @@ func TestDateStep_Handle(t *testing.T) {
 			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
 				assert.NoError(t, err)
 				assert.Nil(t, d.Date)
+			},
+		},
+
+		{
+			name: "a date that hasn't come yet is re-asked",
+			d:    &model.TrainingDraft{ID: 1, Step: model.TrainingDraftStepAwaitingDate},
+			in: dto.Input{
+				ChatID: chatID, HasMessage: true, Text: today.AddDate(0, 0, 1).Format("02.01.2006"),
+			},
+			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
+				sender.EXPECT().
+					Send(gomock.Any(), chatID, "Эта дата ещё не наступила 🤔\nНапиши сегодняшнюю или прошедшую.").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
+				assert.NoError(t, err)
+				assert.Nil(t, d.Date)
+			},
+		},
+
+		{
+			name: "a future day from a stale or forged calendar is just acknowledged",
+			d:    &model.TrainingDraft{ID: 1, Step: model.TrainingDraftStepAwaitingDate},
+			in: dto.Input{
+				ChatID: chatID, HasCallback: true, CallbackID: "cb-1",
+				CallbackData: "training:date:pick:" + today.AddDate(0, 0, 1).Format("2006-01-02"),
+			},
+			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
+				sender.EXPECT().
+					AnswerCallback(gomock.Any(), "cb-1").
+					Return(nil)
+			},
+			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
+				assert.NoError(t, err)
+				assert.Nil(t, d.Date)
+			},
+		},
+
+		{
+			name: "a bare day.month still ahead means last year's",
+			d:    &model.TrainingDraft{ID: 1, Step: model.TrainingDraftStepAwaitingDate},
+			in: dto.Input{
+				ChatID: chatID, HasMessage: true, Text: today.AddDate(0, 0, 1).Format("02.01"),
+			},
+			prepare: func(sender *Mocksender, repo *MockdraftRepo) {
+				repo.EXPECT().
+					UpdateDraft(gomock.Any(), gomock.Any()).
+					Return(nil).
+					MaxTimes(1)
+
+				// 29.02 exists neither this year nor last one — then, and
+				// only then, the date is asked again.
+				sender.EXPECT().
+					Send(gomock.Any(), chatID, gomock.Any()).
+					Return(nil).
+					MaxTimes(1)
+
+				sender.EXPECT().
+					SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).
+					Return(nil).
+					MaxTimes(1)
+			},
+			expected: func(t assert.TestingT, d *model.TrainingDraft, err error) {
+				assert.NoError(t, err)
+
+				if d.Date != nil {
+					assert.False(t, d.Date.After(today))
+					assert.Equal(t, today.AddDate(0, 0, 1).Format("02.01"), d.Date.Format("02.01"))
+				}
 			},
 		},
 
@@ -204,8 +281,7 @@ func TestDateStep_Handle(t *testing.T) {
 				sender.EXPECT().
 					EditMessageWithKeyboard(gomock.Any(), chatID, messageID, gomock.Any(), gomock.Any()).
 					DoAndReturn(func(_ context.Context, _ int64, _ int, text string, keyboard dto.Keyboard) error {
-						now := time.Now()
-						assert.Contains(t, text, now.Format("2006"))
+						assert.Contains(t, text, today.Format("2006"))
 
 						// nav row, weekday row, N week rows, cancel row.
 						require.GreaterOrEqual(t, len(keyboard), 4)
@@ -350,7 +426,7 @@ func TestDateStep_Handle(t *testing.T) {
 
 			step := steps.NewDate(mockSender, mockRepo)
 
-			err := step.Handle(context.Background(), tc.d, tc.in)
+			err := step.Handle(context.Background(), u, tc.d, tc.in)
 
 			tc.expected(t, tc.d, err)
 		})

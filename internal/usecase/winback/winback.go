@@ -32,6 +32,9 @@ const (
 	// send in — never at night, regardless of time zone.
 	windowStartHour = 10
 	windowEndHour   = 20
+
+	// userTimeout bounds one user's own check, the send included.
+	userTimeout = time.Minute
 )
 
 type UseCase struct {
@@ -68,12 +71,26 @@ func (uc *UseCase) Run(ctx context.Context) error {
 	}
 
 	for _, u := range users {
-		if err := uc.processUser(ctx, u); err != nil {
+		if ctx.Err() != nil {
+			return nil // shutting down — the next start picks up from here.
+		}
+
+		if err := uc.runForUser(ctx, u); err != nil {
 			uc.logger.Error("winback: failed to process user", "user_id", u.ID, "error", err)
 		}
 	}
 
 	return nil
+}
+
+// runForUser gives u's own check a context that a shutdown can't cancel
+// halfway: a nudge that has been sent must also get recorded, or it would
+// be sent again right after the restart.
+func (uc *UseCase) runForUser(ctx context.Context, u *model.User) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), userTimeout)
+	defer cancel()
+
+	return uc.processUser(ctx, u)
 }
 
 func (uc *UseCase) processUser(ctx context.Context, u *model.User) error {
@@ -165,7 +182,9 @@ func (uc *UseCase) send(ctx context.Context, u *model.User) error {
 // both strip that message's own keyboard (best-effort: safe to repeat
 // even on an already-bare or long-stale message) and then show the main
 // menu as a new message, with its own standard text; winback:off
-// additionally records the decline, with no extra wording of its own.
+// additionally records the decline, with no extra wording of its own. A
+// user who never finished onboarding gets no menu (see
+// router/chain.winbackTrigger).
 func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) error {
 	if !in.HasCallback {
 		return nil
@@ -187,6 +206,10 @@ func (uc *UseCase) Handle(ctx context.Context, u *model.User, in dto.Input) erro
 		if err := uc.users.SetWinbackDeclined(ctx, u.ID, uc.now()); err != nil {
 			return fmt.Errorf("set winback declined: %w", err)
 		}
+	}
+
+	if u.OnboardingStep != model.OnboardingStepCompleted {
+		return nil // no menu for them yet — the router re-asks the pending onboarding question instead.
 	}
 
 	return uc.bot.SendWithKeyboard(ctx, in.ChatID, menu.Text, menu.Keyboard())

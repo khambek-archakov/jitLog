@@ -60,6 +60,19 @@ func TestUseCase_Handle(t *testing.T) {
 		},
 
 		{
+			name: "an entry that isn't published is not found either",
+			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "catalog:view:7"},
+			prepare: func(sender *Mocksender, repo *MockcatalogRepo) {
+				repo.EXPECT().GetCompetition(gomock.Any(), int64(7)).
+					Return(&model.Competition{ID: 7, Title: "Moscow Open", Status: model.CompetitionStatusRejected}, nil)
+				sender.EXPECT().AnswerCallbackWithText(gomock.Any(), "cb-1", "Соревнование не найдено.").Return(nil)
+			},
+			expected: func(t assert.TestingT, err error) {
+				assert.NoError(t, err)
+			},
+		},
+
+		{
 			name: "failed to fetch",
 			in:   dto.Input{ChatID: chatID, HasCallback: true, CallbackID: "cb-1", CallbackData: "catalog:view:7"},
 			prepare: func(sender *Mocksender, repo *MockcatalogRepo) {
@@ -77,7 +90,7 @@ func TestUseCase_Handle(t *testing.T) {
 			},
 			prepare: func(sender *Mocksender, repo *MockcatalogRepo) {
 				repo.EXPECT().GetCompetition(gomock.Any(), int64(7)).
-					Return(&model.Competition{ID: 7, Title: "Moscow Open", Date: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)}, nil)
+					Return(&model.Competition{ID: 7, Status: model.CompetitionStatusPublished, Title: "Moscow Open", Date: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)}, nil)
 
 				url := "https://example.com"
 				repo.EXPECT().GetPrimarySourceURL(gomock.Any(), int64(7)).Return(&url, nil)

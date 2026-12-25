@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
@@ -12,6 +11,7 @@ import (
 	"github.com/khambek-archakov/jitLog/internal/model"
 	"github.com/khambek-archakov/jitLog/internal/usecase/competition/create"
 	"github.com/khambek-archakov/jitLog/internal/usecase/dto"
+	"github.com/khambek-archakov/jitLog/internal/usecase/internal/usertime"
 )
 
 const (
@@ -106,6 +106,7 @@ func TestUseCase_Continue(t *testing.T) {
 
 	u := &model.User{ID: userID}
 	title := "Moscow Open"
+	upcoming := usertime.Today(u).AddDate(0, 1, 0)
 
 	tests := []struct {
 		name     string
@@ -130,15 +131,13 @@ func TestUseCase_Continue(t *testing.T) {
 		{
 			name: "date step finishes the wizard end to end",
 			d:    &model.UserCompetitionDraft{ID: 1, UserID: userID, Title: &title, Step: model.UserCompetitionDraftStepAwaitingDate},
-			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "20.11.2026"},
+			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: upcoming.Format("02.01.2006")},
 			prepare: func(sender *Mocksender, repo *MockdraftRepo, catalogList *MockcatalogList) {
-				want := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+				want := upcoming
 
 				repo.EXPECT().
-					CreateUserCompetition(gomock.Any(), userID, "Moscow Open", want).
+					CreateUserCompetitionFromDraft(gomock.Any(), userID, "Moscow Open", want).
 					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: want}, nil)
-
-				repo.EXPECT().DeleteDraft(gomock.Any(), userID).Return(nil)
 				sender.EXPECT().SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {

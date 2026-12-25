@@ -8,6 +8,10 @@ var ErrNotFound = errors.New("not found")
 // recorded for a user (see belt_promotion's unique constraint).
 var ErrDuplicateBeltPromotion = errors.New("belt promotion already recorded")
 
+// ErrDuplicateSource is returned when a URL is already recorded as a source
+// of some catalog entry (see competition_source's unique constraint).
+var ErrDuplicateSource = errors.New("competition source already exists")
+
 // ErrUserBlockedBot is returned by the gateway when Telegram reports that a
 // user has blocked the bot (API error code 403) — callers that send
 // unsolicited messages (e.g. internal/usecase/reminder) use this to disable

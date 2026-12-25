@@ -20,13 +20,12 @@ type sender interface {
 type draftRepo interface {
 	CreateDraft(ctx context.Context, userID int64) (*model.TrainingDraft, error)
 	UpdateDraft(ctx context.Context, d *model.TrainingDraft) error
-	CreateTraining(
+	CreateTrainingFromDraft(
 		ctx context.Context,
 		userID int64,
 		date time.Time,
 		trainingType model.TrainingType,
 		durationMinutes int32,
-		notes *string,
 	) (*model.Training, error)
 	// CountTrainings backs the milestone congratulation in
 	// steps.DurationStep.finish — see info.ConfirmationText.
@@ -37,5 +36,5 @@ type draftRepo interface {
 // handler mirrors steps' own (also private) step-handler contract — UseCase
 // is the only thing that needs to name this type, to keep its dispatch map.
 type handler interface {
-	Handle(ctx context.Context, d *model.TrainingDraft, in dto.Input) error
+	Handle(ctx context.Context, u *model.User, d *model.TrainingDraft, in dto.Input) error
 }

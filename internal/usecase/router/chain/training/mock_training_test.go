@@ -81,17 +81,17 @@ func (m *MocktrainingCreate) EXPECT() *MocktrainingCreateMockRecorder {
 }
 
 // Begin mocks base method.
-func (m *MocktrainingCreate) Begin(ctx context.Context, userID int64, in dto.Input) error {
+func (m *MocktrainingCreate) Begin(ctx context.Context, u *model.User, in dto.Input) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Begin", ctx, userID, in)
+	ret := m.ctrl.Call(m, "Begin", ctx, u, in)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Begin indicates an expected call of Begin.
-func (mr *MocktrainingCreateMockRecorder) Begin(ctx, userID, in any) *gomock.Call {
+func (mr *MocktrainingCreateMockRecorder) Begin(ctx, u, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MocktrainingCreate)(nil).Begin), ctx, userID, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MocktrainingCreate)(nil).Begin), ctx, u, in)
 }
 
 // MocktrainingInfo is a mock of trainingInfo interface.
@@ -195,17 +195,17 @@ func (m *MocktrainingUpdate) EXPECT() *MocktrainingUpdateMockRecorder {
 }
 
 // Handle mocks base method.
-func (m *MocktrainingUpdate) Handle(ctx context.Context, userID int64, in dto.Input) error {
+func (m *MocktrainingUpdate) Handle(ctx context.Context, u *model.User, in dto.Input) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Handle", ctx, userID, in)
+	ret := m.ctrl.Call(m, "Handle", ctx, u, in)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Handle indicates an expected call of Handle.
-func (mr *MocktrainingUpdateMockRecorder) Handle(ctx, userID, in any) *gomock.Call {
+func (mr *MocktrainingUpdateMockRecorder) Handle(ctx, u, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MocktrainingUpdate)(nil).Handle), ctx, userID, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MocktrainingUpdate)(nil).Handle), ctx, u, in)
 }
 
 // MocktrainingDelete is a mock of trainingDelete interface.

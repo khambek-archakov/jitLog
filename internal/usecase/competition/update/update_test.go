@@ -313,7 +313,7 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Worlds", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Worlds", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
 					Return(&model.UserCompetition{ID: 7, Title: "Worlds", Date: date}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
@@ -363,7 +363,7 @@ func TestUseCase_Continue(t *testing.T) {
 				newDate := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Moscow Open", newDate, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Moscow Open", newDate, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
 					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: newDate}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
@@ -397,7 +397,7 @@ func TestUseCase_Continue(t *testing.T) {
 				endDate := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Moscow Open", date, &endDate, gomock.Nil(), gomock.Nil(), gomock.Nil()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Moscow Open", date, &endDate, gomock.Nil(), gomock.Nil(), gomock.Nil()).
 					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: date, EndDate: &endDate}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
@@ -422,18 +422,12 @@ func TestUseCase_Continue(t *testing.T) {
 		},
 
 		{
-			name: "blank city clears it",
+			name: "a photo instead of a city doesn't wipe it",
 			d:    draft(model.UserCompetitionEditFieldCity),
-			in:   dto.Input{ChatID: chatID, HasMessage: true, Text: "   "},
+			in:   dto.Input{ChatID: chatID, HasMessage: true},
 			prepare: func(sender *Mocksender, repo *MockcompetitionRepo) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
-
-				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Moscow Open", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
-					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: date}, nil)
-
-				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
-				sender.EXPECT().SendWithKeyboard(gomock.Any(), chatID, gomock.Any(), gomock.Any()).Return(nil)
+				sender.EXPECT().Send(gomock.Any(), chatID, gomock.Any()).Return(nil)
 			},
 			expected: func(t assert.TestingT, err error) {
 				assert.NoError(t, err)
@@ -448,9 +442,9 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Moscow Open", date, gomock.Nil(), gomock.Any(), gomock.Nil(), gomock.Nil()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Moscow Open", date, gomock.Nil(), gomock.Any(), gomock.Nil(), gomock.Nil()).
 					DoAndReturn(func(
-						_ context.Context, _ int64, _ string, _ time.Time, _ *time.Time, city, _, _ *string,
+						_ context.Context, _, _ int64, _ string, _ time.Time, _ *time.Time, city, _, _ *string,
 					) (*model.UserCompetition, error) {
 						require.NotNil(t, city)
 						assert.Equal(t, "Москва", *city)
@@ -487,9 +481,9 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Moscow Open", date, gomock.Nil(), gomock.Nil(), gomock.Any(), gomock.Nil()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Moscow Open", date, gomock.Nil(), gomock.Nil(), gomock.Any(), gomock.Nil()).
 					DoAndReturn(func(
-						_ context.Context, _ int64, _ string, _ time.Time, _ *time.Time, _, url, _ *string,
+						_ context.Context, _, _ int64, _ string, _ time.Time, _ *time.Time, _, url, _ *string,
 					) (*model.UserCompetition, error) {
 						require.NotNil(t, url)
 						assert.Equal(t, "https://example.com/page", *url)
@@ -526,7 +520,7 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Moscow Open", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Any()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Moscow Open", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Any()).
 					Return(&model.UserCompetition{ID: 7, Title: "Moscow Open", Date: date}, nil)
 
 				repo.EXPECT().DeleteEditDraft(gomock.Any(), userID).Return(nil)
@@ -545,7 +539,7 @@ func TestUseCase_Continue(t *testing.T) {
 				repo.EXPECT().GetUserCompetition(gomock.Any(), int64(7)).Return(baseCompetition(), nil)
 
 				repo.EXPECT().
-					UpdateUserCompetition(gomock.Any(), int64(7), "Worlds", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
+					UpdateUserCompetition(gomock.Any(), int64(7), userID, "Worlds", date, gomock.Nil(), gomock.Nil(), gomock.Nil(), gomock.Nil()).
 					Return(nil, errors.New("fail"))
 			},
 			expected: func(t assert.TestingT, err error) {

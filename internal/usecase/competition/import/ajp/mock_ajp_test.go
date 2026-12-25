@@ -156,6 +156,21 @@ func (mr *MockrepoMockRecorder) GetCompetition(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCompetition", reflect.TypeOf((*Mockrepo)(nil).GetCompetition), ctx, id)
 }
 
+// GetImportDiff mocks base method.
+func (m *Mockrepo) GetImportDiff(ctx context.Context, competitionID int64) (*model.CompetitionImportDiff, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetImportDiff", ctx, competitionID)
+	ret0, _ := ret[0].(*model.CompetitionImportDiff)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetImportDiff indicates an expected call of GetImportDiff.
+func (mr *MockrepoMockRecorder) GetImportDiff(ctx, competitionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetImportDiff", reflect.TypeOf((*Mockrepo)(nil).GetImportDiff), ctx, competitionID)
+}
+
 // ListPendingUnauthored mocks base method.
 func (m *Mockrepo) ListPendingUnauthored(ctx context.Context) ([]*model.Competition, error) {
 	m.ctrl.T.Helper()

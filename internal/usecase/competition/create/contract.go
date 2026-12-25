@@ -19,13 +19,15 @@ type sender interface {
 
 // draftRepo is the union of what UseCase needs directly (CreateDraft,
 // DeleteDraft) and what it hands down to steps.NewTitle/NewDate
-// (UpdateDraft, CreateUserCompetition) — the same repo value flows
+// (UpdateDraft, CreateUserCompetitionFromDraft) — the same repo value flows
 // through both, so its interface here has to satisfy steps' own
 // (separately declared) draftRepo too.
 type draftRepo interface {
 	CreateDraft(ctx context.Context, userID int64, fromCatalog bool) (*model.UserCompetitionDraft, error)
 	UpdateDraft(ctx context.Context, d *model.UserCompetitionDraft) error
-	CreateUserCompetition(ctx context.Context, userID int64, title string, date time.Time) (*model.UserCompetition, error)
+	CreateUserCompetitionFromDraft(
+		ctx context.Context, userID int64, title string, date time.Time,
+	) (*model.UserCompetition, error)
 	DeleteDraft(ctx context.Context, userID int64) error
 }
 
